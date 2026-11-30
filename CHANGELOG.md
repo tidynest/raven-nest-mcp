@@ -46,6 +46,10 @@ name is refused instead of running the default.
   CI workflow builds with `--locked` and no longer listens for `master`.
 
 ### Fixed
+- An IPv4-mapped IPv6 target such as `::ffff:169.254.169.254` was checked as
+  IPv6, so it got past `denied_cidrs = ["169.254.169.254/32"]` whenever an
+  IPv6 range covering it was allowed. Mapped targets and scope entries are now
+  checked as the IPv4 address they carry.
 - Comments and descriptions that no longer matched the code. (#42)
 - `docs/METASPLOIT.md` said `lhost`, `lport` and `options` were left out of
   the `msf_exploit` confirmation hash. They have been part of it since

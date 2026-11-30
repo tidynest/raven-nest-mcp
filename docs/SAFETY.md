@@ -234,6 +234,9 @@ allow_localhost = true
   matches `api.example.com` and does not match `notexample.com`.
 - **A CIDR target must fit entirely inside an allowed range** and must not
   overlap a denied one.
+- **An IPv4-mapped IPv6 address counts as the IPv4 address inside it**, in
+  targets and in your own entries. `::ffff:169.254.169.254` meets the rules
+  for `169.254.169.254`, even when an IPv6 range such as `::/0` is allowed.
 - **Loopback is allowed** unless you set `allow_localhost = false`.
 - **The check runs in `validate_target`**, which every target-taking tool and
   the background scan launcher call.
