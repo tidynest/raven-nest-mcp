@@ -13,7 +13,7 @@
 
 use crate::config::{SafetyConfig, ScopeConfig};
 use crate::error::PentestError;
-use ipnet::IpNet;
+use ipnet::{IpNet, Ipv4Net};
 use std::net::IpAddr;
 use std::sync::OnceLock;
 
@@ -251,12 +251,25 @@ fn scope_host(target: &str) -> String {
 
 /// Parse a bare IP (as a host route - /32 or /128) or a CIDR into an [`IpNet`].
 fn parse_net(s: &str) -> Option<IpNet> {
-    if let Ok(net) = s.parse::<IpNet>() {
-        return Some(net);
+    let net = match s.parse::<IpNet>() {
+        Ok(net) => net,
+        Err(_) => IpNet::from(s.parse::<IpAddr>().ok()?),
+    };
+    Some(canonical_net(net))
+}
+
+/// An IPv4-mapped IPv6 net (`::ffff:a.b.c.d/n`, n >= 96) as the IPv4 net it
+/// carries, so `::ffff:169.254.169.254` meets the rules written for
+/// `169.254.169.254` instead of slipping past them as IPv6.
+fn canonical_net(net: IpNet) -> IpNet {
+    match net {
+        IpNet::V6(v6) if v6.prefix_len() >= 96 => v6
+            .network()
+            .to_ipv4_mapped()
+            .and_then(|v4| Ipv4Net::new(v4, v6.prefix_len() - 96).ok())
+            .map_or(net, IpNet::V4),
+        _ => net,
     }
-    let ip = s.parse::<IpAddr>().ok()?;
-    let prefix = if ip.is_ipv4() { 32 } else { 128 };
-    IpNet::new(ip, prefix).ok()
 }
 
 /// Two CIDR blocks overlap iff either contains the other's network address.
@@ -496,6 +509,39 @@ mod tests {
         assert!(check_scope("10.1.0.0/16", &s).is_ok()); // inside 10.0.0.0/8
         assert!(matches!(
             check_scope("192.168.0.0/16", &s),
+            Err(PentestError::OutOfScope(_))
+        ));
+    }
+
+    #[test]
+    fn mapped_ipv6_literals_meet_the_ipv4_rules() {
+        // Allowing all of IPv6 must not let a denied IPv4 address back in.
+        let s = ScopeConfig {
+            allowed_cidrs: vec!["10.0.0.0/8".into(), "::/0".into()],
+            denied_cidrs: vec!["10.6.6.0/24".into(), "169.254.169.254/32".into()],
+            ..scoped()
+        };
+        for t in [
+            "::ffff:169.254.169.254",
+            "::ffff:a9fe:a9fe",
+            "::ffff:169.254.169.0/120",
+            "::ffff:10.6.6.5",
+        ] {
+            assert!(
+                matches!(check_scope(t, &s), Err(PentestError::OutOfScope(_))),
+                "should be out of scope: {t}"
+            );
+        }
+        assert!(check_scope("::ffff:10.1.2.3", &s).is_ok());
+        assert!(check_scope("2001:db8::1", &s).is_ok());
+        // A rule written in mapped form also covers the plain IPv4 address.
+        let s = ScopeConfig {
+            allowed_cidrs: vec!["169.254.0.0/16".into()],
+            denied_cidrs: vec!["::ffff:169.254.169.254/128".into()],
+            ..scoped()
+        };
+        assert!(matches!(
+            check_scope("169.254.169.254", &s),
             Err(PentestError::OutOfScope(_))
         ));
     }
