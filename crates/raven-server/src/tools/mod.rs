@@ -245,7 +245,8 @@ pub(crate) fn require_input_file(path: &str, output_dir: &str) -> Result<(), rmc
             format!(
                 "file not found: {path} - install it (the default wordlists come from the \
                  seclists package) or pass a file that exists under /usr/share/, /usr/lib/ \
-                 or the output directory"
+                 or the output directory. The container image ships no wordlists: mount \
+                 them, for example `-v /usr/share/seclists:/usr/share/seclists:ro`"
             ),
             None,
         ));

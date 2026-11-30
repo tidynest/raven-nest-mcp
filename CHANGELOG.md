@@ -10,7 +10,23 @@ minor versions may carry feature additions and refinements).
 Thanks to two new contributors, @deosiree and @mamoun123121314, for #42, #43
 and #44.
 
+**Behaviour changes to check before upgrading:** a tool run that never
+started its scan now comes back with `isError` set, and an unknown preset
+name is refused instead of running the default.
+
 ### Changed
+- A tool that exits non-zero with no output is reported as an error that
+  quotes the tool's stderr, instead of a success with a "minimal output"
+  warning. nmap is an error when its XML says `exit="error"`, with nmap's
+  own message, and its empty host list no longer reaches the target store or
+  the findings. A background scan that never started is `Failed` with the
+  reason. The context budget notice no longer hides an error. (#39)
+- Unknown preset names are refused with the list of allowed ones:
+  `scan_type` for nmap, dnsx, katana and httpx, whatweb `aggression`, nikto
+  `tuning` and wpscan `enumerate`. Before, they ran the default without a
+  word. (#36)
+- A missing wordlist error names the mount to add for the container image.
+  (#27)
 - `packaging/aur/PKGBUILD` targets 0.4.3.
 - The `launch_scan` schema text names all eight tools it accepts, not four,
   and the server instructions list netexec, gitleaks and trufflehog in the

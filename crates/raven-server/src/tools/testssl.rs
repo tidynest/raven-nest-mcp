@@ -22,6 +22,9 @@ pub struct TestsslRequest {
     pub severity: Option<String>,
 }
 
+/// Minimum severities testssl.sh accepts for `--severity`.
+const SEVERITIES: &[(&str, ())] = &[("LOW", ()), ("MEDIUM", ()), ("HIGH", ()), ("CRITICAL", ())];
+
 /// Execute testssl.sh with optional quick mode and severity filtering.
 pub async fn run(
     config: &RavenConfig,
@@ -45,12 +48,12 @@ pub async fn run(
         args.extend(["--quiet".to_string(), "--sneaky".into()]);
     }
 
-    // Validate and apply severity filter (case-insensitive input)
+    // Severity filter, case-insensitive. An unknown level is refused rather
+    // than dropped, which would report every severity.
     if let Some(ref sev) = req.severity {
-        let valid = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
-        if valid.contains(&sev.to_uppercase().as_str()) {
-            args.extend(["--severity".into(), sev.to_uppercase()]);
-        }
+        let sev = sev.to_uppercase();
+        super::preset("severity", Some(&sev), "LOW", SEVERITIES)?;
+        args.extend(["--severity".into(), sev]);
     }
 
     args.push(req.target.clone());
