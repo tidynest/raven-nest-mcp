@@ -238,9 +238,10 @@ shows up to 3.
 **Notes:**
 - **The `options` map cannot override `RHOSTS`**. The validated `target`
   parameter is ***always used***.
-- **The confirmation hash covers only `module`, `target`, `port` and
-  `payload`**. Changing `lhost` or `lport`, or anything in `options`,
-  between calls ***does not trigger re-confirmation***.
+- **The confirmation hash covers every parameter**: `module`, `target`,
+  `port`, `payload`, `lhost`, `lport` and each key and value in `options`.
+  Changing any of them between the two calls ***asks for a fresh
+  confirmation***.
 
 ---
 
@@ -425,14 +426,14 @@ requires the caller to ***submit identical parameters twice*** before
 execution:
 
 1. **The first call stores a pending confirmation**. The handler hashes the
-   request, which is `module` + `target` + `port` + `payload`, and stores
-   the hash. It returns a confirmation prompt showing ***exactly what will
+   whole request, every parameter including `lhost`, `lport` and
+   `options`, and stores the hash. It returns a confirmation prompt showing ***exactly what will
    be executed***.
 2. **The second call runs the exploit** if the hash matches the pending
    confirmation. The pending hash is then cleared.
 3. **A second call with changed parameters replaces the pending hash**. That
-   means a different module, target, port or payload. ***Execution does not
-   proceed***.
+   means any parameter that differs from the first call. ***Execution does
+   not proceed***.
 
 The same caller makes both calls, so on its own this is ***not a human
 approval step***.
@@ -444,9 +445,9 @@ The confirmation gate applies only to `msf_exploit`, not to auxiliary or
 post modules.
 
 **Note:**
-Only `module`, `target`, `port` and `payload` are hashed. `lhost` and
-`lport` are ***not part of the confirmation hash***, and neither is
-`options`.
+The pending confirmation ***does not expire***. It stays until a matching
+second call runs it or a different request replaces it. Issue #32 tracks
+adding an expiry.
 
 ### Layer 5: Session Command Blocklist
 

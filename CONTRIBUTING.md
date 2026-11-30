@@ -44,6 +44,10 @@ in [SECURITY.md](SECURITY.md).
   [Proposing a new tool wrapper](#proposing-a-new-tool-wrapper).
 - **[ROADMAP.md](ROADMAP.md)** lists what is planned. Unchecked items are
   open.
+- **Claim an issue before you work on it**. Comment on it and wait until
+  it is assigned to you. An issue that is already assigned, to me or to
+  someone else, is taken. Two people fixing the same issue in the same
+  hour has happened here, and one of them always loses the work.
 
 ## Build
 

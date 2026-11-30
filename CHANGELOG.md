@@ -7,10 +7,24 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+Thanks to two new contributors, @deosiree and @mamoun123121314, for #42, #43
+and #44.
+
 ### Changed
 - `packaging/aur/PKGBUILD` targets 0.4.3.
+- The `launch_scan` schema text names all eight tools it accepts, not four,
+  and the server instructions list netexec, gitleaks and trufflehog in the
+  numbered workflow. Clients see both. (#42)
+- The three crates take `rust-version` from the workspace. (#42)
+- A `.dockerignore` keeps local tooling, notes, packaging and tests out of
+  the image build context. (#43)
+- The unused `serde_yaml` workspace dependency is gone.
 
 ### Fixed
+- Comments and descriptions that no longer matched the code. (#42)
+- `docs/METASPLOIT.md` said `lhost`, `lport` and `options` were left out of
+  the `msf_exploit` confirmation hash. They have been part of it since
+  0.2.7.
 - `tests/manual_test_harness.py` no longer scans `10.0.0.0/8`. Test V.3 now
   uses `127.0.0.0/30`. The harness also runs the server on a copy of the
   config with the context budget off, creates the list files its hydra tests
