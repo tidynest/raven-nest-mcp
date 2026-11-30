@@ -73,10 +73,12 @@ mod tests {
         // echo prints the argument list: the count is clamped to 10.
         assert!(text(&result).contains("-c 10 127.0.0.1"), "{result:?}");
 
-        let log = std::fs::read_to_string(dir.path().join("audit.log")).unwrap();
-        let entry: serde_json::Value = serde_json::from_str(log.trim()).unwrap();
-        assert_eq!(entry["tool"], "ping");
-        assert_eq!(entry["args"], serde_json::json!(["-c", "10", "127.0.0.1"]));
+        let log = super::super::audit_lines(dir.path());
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0]["tool"], "ping");
+        assert_eq!(log[0]["args"], serde_json::json!(["-c", "10", "127.0.0.1"]));
+        assert_eq!(log[0]["target"], "127.0.0.1");
+        assert_eq!(log[0]["outcome"], "completed");
     }
 
     #[tokio::test]

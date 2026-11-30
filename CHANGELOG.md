@@ -12,6 +12,13 @@ minor versions may carry feature additions and refinements).
   the launch cooldowns, the parallel-execution limit, proxy settings, the
   quality check and a line in the audit log. It used to start `ping`
   itself. (#25)
+- The audit log covers calls refused before launch, with the reason, runs
+  that timed out, failed to start or were cancelled, every Metasploit call
+  with its module, target, redacted options and job ID, and saving or
+  deleting findings and generating reports. Each line gains `outcome`,
+  `target`, `reason` and `job_id`, and `quality` is `null` when nothing
+  ran. Existing keys keep their names. Arguments containing `key=` or
+  `cookie=` are now redacted. (#24)
 
 ## [0.4.4] - 2026-12-04
 

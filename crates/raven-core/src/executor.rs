@@ -9,10 +9,12 @@
 //! 4. **Output truncation** - via [`safety::truncate_output`](crate::safety::truncate_output).
 //! 5. **Quality assessment** - detects empty results, rate-limiting, and missing
 //!    completion indicators so the MCP client can warn the user.
+//! 6. **Audit** - one line in the audit log per launch, however it ends.
 //!
 //! Tool handlers in `raven-server::tools` call [`run`] and receive a
 //! [`CommandResult`] that is then formatted by [`raven_server::error::format_result`].
 
+use crate::audit::{AuditEntry, Outcome};
 use crate::config::RavenConfig;
 use crate::error::PentestError;
 use crate::safety;
@@ -134,6 +136,46 @@ pub enum OutputQuality {
     Partial,
     /// Output contains rate-limiting or WAF indicators.
     RateLimited,
+}
+
+impl OutputQuality {
+    /// The name written to the audit log's `quality` field.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Complete => "Complete",
+            Self::Empty => "Empty",
+            Self::Partial => "Partial",
+            Self::RateLimited => "RateLimited",
+        }
+    }
+}
+
+/// The audit line for one launch, written when this is dropped.
+///
+/// [`run_inner`] creates it just before the process starts and updates
+/// `entry` on the way out. Because the write happens in `Drop`, every exit
+/// leaves exactly one line, including a future dropped mid-run by a cancelled
+/// scan, which keeps the initial [`Outcome::Cancelled`].
+struct RunRecord<'a> {
+    config: &'a RavenConfig,
+    start: Instant,
+    entry: AuditEntry<'a>,
+}
+
+impl RunRecord<'_> {
+    /// Mark the run as ended by `err` and hand the error back to return it.
+    fn fail(&mut self, outcome: Outcome, err: PentestError) -> PentestError {
+        self.entry.outcome = outcome;
+        self.entry.reason = Some(err.to_string());
+        err
+    }
+}
+
+impl Drop for RunRecord<'_> {
+    fn drop(&mut self) {
+        self.entry.duration_ms = self.start.elapsed().as_millis();
+        crate::audit::record(self.config, &self.entry);
+    }
 }
 
 /// Result of a single tool execution, returned by [`run`].
@@ -345,6 +387,8 @@ pub async fn run_unmetered(
 /// 5. `kill_on_drop(true)` ensures the child is killed if the future is cancelled
 /// 6. Output truncation to `max_output_chars`
 /// 7. Quality assessment on successful exits
+/// 8. One audit line per launch, through [`RunRecord`], with an `outcome` of
+///    completed, timeout, spawn_failed or cancelled
 async fn run_inner(
     config: &RavenConfig,
     tool: &str,
@@ -352,13 +396,14 @@ async fn run_inner(
     args: &[&str],
     timeout: Option<u64>,
 ) -> Result<CommandResult, PentestError> {
+    // A refusal here is returned, not recorded: the server's dispatch hook
+    // writes it with the MCP tool name and the reason, once.
     safety::check_allowlist(tool, &config.safety)?;
 
     // Proactive cooldown: space launches so back-to-back tools don't hammer a
     // target's WAF/rate-limiter (global queue + per-host spacing).
     enforce_launch_pacing(config, target).await;
 
-    let start = Instant::now();
     let timeout =
         Duration::from_secs(timeout.unwrap_or_else(|| config.execution.timeout_for(tool)));
     let binary = config.safety.resolve_tool_binary(tool);
@@ -366,6 +411,18 @@ async fn run_inner(
     // Prepend sudo for tools that need privilege escalation (e.g. masscan, nmap -O).
     // Requires passwordless sudo configured for these binaries.
     let used_sudo = config.safety.needs_sudo(tool);
+    let mut record = RunRecord {
+        config,
+        start: Instant::now(),
+        entry: AuditEntry {
+            tool,
+            args,
+            target,
+            sudo: used_sudo,
+            outcome: Outcome::Cancelled,
+            ..Default::default()
+        },
+    };
     let mut cmd = if used_sudo {
         let mut c = Command::new("sudo");
         c.arg(binary);
@@ -394,10 +451,17 @@ async fn run_inner(
         cmd.env("no_proxy", &no_proxy);
     }
 
-    let output = tokio::time::timeout(timeout, cmd.output())
-        .await
-        .map_err(|_| PentestError::CommandTimeout(format!("{tool} after {}s", timeout.as_secs())))?
-        .map_err(|e| PentestError::CommandFailed(format!("{tool}: {e}")))?;
+    let output = match tokio::time::timeout(timeout, cmd.output()).await {
+        Ok(Ok(output)) => output,
+        Ok(Err(e)) => {
+            let err = PentestError::CommandFailed(format!("{tool}: {e}"));
+            return Err(record.fail(Outcome::SpawnFailed, err));
+        }
+        Err(_) => {
+            let err = PentestError::CommandTimeout(format!("{tool} after {}s", timeout.as_secs()));
+            return Err(record.fail(Outcome::Timeout, err));
+        }
+    };
 
     let stdout = safety::truncate_output(
         &String::from_utf8_lossy(&output.stdout),
@@ -421,19 +485,12 @@ async fn run_inner(
         (OutputQuality::Complete, None)
     };
 
-    crate::audit::record(
-        config,
-        &crate::audit::AuditEntry {
-            tool,
-            args,
-            exit_code: output.status.code(),
-            success: output.status.success(),
-            duration_ms: start.elapsed().as_millis(),
-            sudo: used_sudo,
-            bytes_out: output.stdout.len() + output.stderr.len(),
-            quality: &format!("{quality:?}"),
-        },
-    );
+    let entry = &mut record.entry;
+    entry.outcome = Outcome::Completed;
+    entry.exit_code = output.status.code();
+    entry.success = output.status.success();
+    entry.bytes_out = output.stdout.len() + output.stderr.len();
+    entry.quality = Some(quality.as_str());
 
     Ok(CommandResult {
         exit_code: output.status.code(),
@@ -582,6 +639,106 @@ mod tests {
             envs.iter()
                 .any(|(k, v)| *k == "http_proxy" && *v == Some(std::ffi::OsStr::new(proxy)))
         );
+    }
+
+    // --- one audit line per launch ---
+    // coreutils `echo` and `sleep` stand in for scanners, so these stay offline.
+
+    fn audit_config(dir: &std::path::Path) -> crate::config::RavenConfig {
+        let mut config = crate::config::RavenConfig::default();
+        config.execution.output_dir = dir.to_string_lossy().into_owned();
+        config.safety.allowed_tools = vec!["echo".into(), "sleep".into(), "missing".into()];
+        config
+            .safety
+            .tool_paths
+            .insert("missing".into(), "/nonexistent/raven-missing".into());
+        config
+    }
+
+    /// Run `tool` in a fresh output directory and return its audit lines.
+    async fn audited(
+        tool: &str,
+        args: &[&str],
+        timeout: Option<u64>,
+    ) -> (
+        Result<super::CommandResult, crate::error::PentestError>,
+        Vec<serde_json::Value>,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let result = super::run(
+            &audit_config(dir.path()),
+            tool,
+            Some("127.0.0.1"),
+            args,
+            timeout,
+        )
+        .await;
+        (result, crate::audit::read_log(dir.path()))
+    }
+
+    #[tokio::test]
+    async fn a_completed_run_is_audited_with_target_and_quality() {
+        let (result, log) = audited("echo", &["hello"], None).await;
+        assert!(result.unwrap().success);
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0]["outcome"], "completed");
+        assert_eq!(log[0]["target"], "127.0.0.1");
+        assert_eq!(log[0]["exit_code"], 0);
+        assert_eq!(log[0]["quality"], "Empty");
+    }
+
+    #[tokio::test]
+    async fn a_timed_out_run_is_audited() {
+        let (result, log) = audited("sleep", &["5"], Some(1)).await;
+        assert!(matches!(
+            result,
+            Err(crate::error::PentestError::CommandTimeout(_))
+        ));
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0]["outcome"], "timeout");
+        assert!(log[0]["reason"].as_str().unwrap().contains("after 1s"));
+        assert_eq!(log[0]["exit_code"], serde_json::Value::Null);
+    }
+
+    #[tokio::test]
+    async fn a_run_that_could_not_start_is_audited() {
+        let (result, log) = audited("missing", &[], None).await;
+        assert!(matches!(
+            result,
+            Err(crate::error::PentestError::CommandFailed(_))
+        ));
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0]["outcome"], "spawn_failed");
+        assert!(log[0]["reason"].as_str().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_run_dropped_mid_flight_is_audited_as_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = audit_config(dir.path());
+        // Dropping the future is what aborting a background scan does.
+        let run = super::run(&config, "sleep", None, &["5"], None);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), run)
+                .await
+                .is_err()
+        );
+        let log = crate::audit::read_log(dir.path());
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0]["outcome"], "cancelled");
+        assert_eq!(log[0]["success"], false);
+    }
+
+    #[tokio::test]
+    async fn an_allowlist_refusal_is_left_to_the_caller() {
+        // The server's dispatch hook records it with the MCP tool name, so the
+        // executor writing it too would give one refusal two lines.
+        let (result, log) = audited("nmap", &[], None).await;
+        assert!(matches!(
+            result,
+            Err(crate::error::PentestError::ToolNotAllowed(_))
+        ));
+        assert!(log.is_empty());
     }
 
     fn result(success: bool, quality: super::OutputQuality, stderr: &str) -> super::CommandResult {
