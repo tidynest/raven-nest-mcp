@@ -1624,7 +1624,6 @@ subprocess is spawned:
     ***Not recorded***:
     - rejected calls,
     - timed-out runs,
-    - `ping_target`,
     - Metasploit RPC calls.
 
 **Read more:**

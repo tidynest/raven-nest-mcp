@@ -337,9 +337,7 @@ pub async fn run_unmetered(
     run_inner(config, tool, target, args, timeout).await
 }
 
-/// The actual execution pipeline for tools routed through the executor. It is not the
-/// only subprocess entry point: `ping_target` bypasses the executor and spawns `ping`
-/// directly (see `tools::ping`).
+/// The actual execution pipeline, and the only function that spawns subprocesses.
 /// 1. Allowlist gate
 /// 2. Timeout resolution (explicit → per-tool config → global default)
 /// 3. Binary path resolution (custom path → `$PATH`)

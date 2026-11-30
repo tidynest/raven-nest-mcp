@@ -7,6 +7,12 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+### Fixed
+- `ping_target` runs through the executor like every other tool, so it gets
+  the launch cooldowns, the parallel-execution limit, proxy settings, the
+  quality check and a line in the audit log. It used to start `ping`
+  itself. (#25)
+
 ## [0.4.4] - 2026-12-04
 
 A scan that never started is reported as an error instead of a quiet
