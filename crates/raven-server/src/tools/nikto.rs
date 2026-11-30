@@ -30,6 +30,14 @@ pub struct NiktoRequest {
     pub timeout_secs: Option<u64>,
 }
 
+/// `tuning` presets and the nikto `-T` test classes each one selects.
+const TUNINGS: &[(&str, &str)] = &[
+    ("quick", "1234"),
+    ("thorough", "123456789abc"),
+    ("injection", "9"),
+    ("fileupload", "0"),
+];
+
 /// Execute a nikto scan with tuning presets and version-aware argument building.
 pub async fn run(
     config: &RavenConfig,
@@ -65,12 +73,8 @@ pub async fn run(
     }
 
     // Tuning presets map to nikto's -T flag (test type bitmask)
-    match req.tuning.as_deref() {
-        Some("thorough") => args.extend(["-T".into(), "123456789abc".into()]),
-        Some("injection") => args.extend(["-T".into(), "9".into()]),
-        Some("fileupload") => args.extend(["-T".into(), "0".into()]),
-        _ => args.extend(["-T".into(), "1234".into()]), // quick
-    }
+    let tuning = super::preset("tuning", req.tuning.as_deref(), "quick", TUNINGS)?;
+    args.extend(["-T".into(), tuning.into()]);
 
     let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     let result = executor::run(

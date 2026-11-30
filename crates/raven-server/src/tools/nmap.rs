@@ -30,6 +30,14 @@ pub struct NmapRequest {
     pub scan_type: Option<String>,
 }
 
+/// `scan_type` presets and the nmap flags each one adds.
+const SCAN_TYPES: &[(&str, &[&str])] = &[
+    ("quick", &["-T4"]),
+    ("service", &["-sV"]),
+    ("os", &["-O"]),
+    ("vuln", &["-sV", "--script=vuln"]),
+];
+
 /// Execute an nmap scan, parse XML output, and return structured results.
 ///
 /// When `targets` is provided, a successful XML parse is also merged into the
@@ -44,6 +52,8 @@ pub async fn run(
     targets: Option<&std::sync::RwLock<raven_report::targets::TargetStore>>,
 ) -> Result<(CallToolResult, Vec<crate::tools::extract::ExtractedFinding>), rmcp::ErrorData> {
     safety::validate_target(&req.target).map_err(crate::error::to_mcp)?;
+    let scan_type = req.scan_type.as_deref().unwrap_or("quick");
+    let preset = super::preset("scan_type", req.scan_type.as_deref(), "quick", SCAN_TYPES)?;
 
     let _ticker = crate::progress::ProgressTicker::start(
         peer,
@@ -53,23 +63,15 @@ pub async fn run(
     );
 
     // OS detection needs raw sockets.
-    if req.scan_type.as_deref() == Some("os") {
+    if scan_type == "os" {
         super::require_raw_sockets(config, "nmap", "scan_type 'os'")?;
     }
 
-    // Build arguments based on scan type preset
-    let mut args: Vec<String> = match req.scan_type.as_deref() {
-        Some("service") => vec!["-sV".into()],
-        Some("os") => vec!["-O".into()],
-        Some("vuln") => vec!["-sV".into(), "--script=vuln".into()],
-        _ => {
-            let mut a = vec!["-T4".into()];
-            if req.ports.is_none() {
-                a.push("-F".into());
-            }
-            a
-        }
-    };
+    let mut args: Vec<String> = preset.iter().map(|a| a.to_string()).collect();
+    // The quick scan sticks to the top 100 ports unless the caller named ports.
+    if scan_type == "quick" && req.ports.is_none() {
+        args.push("-F".into());
+    }
 
     // Request XML output to stdout for structured parsing
     args.extend_from_slice(&["-oX".into(), "-".into()]);

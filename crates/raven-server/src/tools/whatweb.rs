@@ -35,7 +35,12 @@ pub async fn run(
 ) -> Result<CallToolResult, rmcp::ErrorData> {
     safety::validate_target(&req.target).map_err(crate::error::to_mcp)?;
 
-    let level = aggression_level(req.aggression.as_deref());
+    let level = super::preset(
+        "aggression",
+        req.aggression.as_deref(),
+        "stealthy",
+        AGGRESSION,
+    )?;
 
     let mut args = vec![
         "-a".to_string(),
@@ -58,15 +63,15 @@ pub async fn run(
     .await
 }
 
-/// Map an aggression name to whatweb's numeric `-a` level. whatweb accepts
-/// 1, 3 and 4 only. Anything else, the old `passive` included, is stealthy.
-fn aggression_level(aggression: Option<&str>) -> &'static str {
-    match aggression {
-        Some("aggressive") => "3",
-        Some("heavy") => "4",
-        _ => "1",
-    }
-}
+/// Aggression names and whatweb's numeric `-a` level for each. whatweb
+/// accepts 1, 3 and 4 only. `passive` is the old name of stealthy, kept so
+/// existing prompts still work.
+const AGGRESSION: &[(&str, &str)] = &[
+    ("stealthy", "1"),
+    ("aggressive", "3"),
+    ("heavy", "4"),
+    ("passive", "1"),
+];
 
 /// Parse whatweb output, keeping only technology identification lines.
 ///
@@ -95,14 +100,21 @@ mod tests {
 
     #[test]
     fn aggression_maps_only_to_levels_whatweb_accepts() {
-        assert_eq!(aggression_level(None), "1");
-        assert_eq!(aggression_level(Some("stealthy")), "1");
-        assert_eq!(aggression_level(Some("aggressive")), "3");
-        assert_eq!(aggression_level(Some("heavy")), "4");
-        // The old name, and anything unknown, fall back to stealthy. Level 2
-        // does not exist in whatweb and must never be produced.
-        assert_eq!(aggression_level(Some("passive")), "1");
-        assert_eq!(aggression_level(Some("maximum")), "1");
+        let level = |a| super::super::preset("aggression", a, "stealthy", AGGRESSION);
+        assert_eq!(level(None).unwrap(), "1");
+        assert_eq!(level(Some("stealthy")).unwrap(), "1");
+        assert_eq!(level(Some("aggressive")).unwrap(), "3");
+        assert_eq!(level(Some("heavy")).unwrap(), "4");
+        assert_eq!(level(Some("passive")).unwrap(), "1");
+        // Level 2 does not exist in whatweb and must never be produced.
+        assert!(AGGRESSION.iter().all(|(_, l)| *l != "2"));
+        // An unknown name is refused, not quietly turned into stealthy.
+        let err = level(Some("maximum")).unwrap_err();
+        assert!(
+            err.message.contains("stealthy, aggressive, heavy"),
+            "{}",
+            err.message
+        );
     }
 
     #[test]

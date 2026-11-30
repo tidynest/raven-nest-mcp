@@ -38,6 +38,33 @@ pub(crate) fn require_raw_sockets(
     ))
 }
 
+/// Look up a named preset in `table`. `None` picks `default`. An unknown name
+/// is an invalid-params error that lists the allowed names: a model that asks
+/// for a scan the server does not have must not get the default and believe
+/// it got what it asked for (#36).
+pub(crate) fn preset<T: Copy>(
+    field: &str,
+    value: Option<&str>,
+    default: &str,
+    table: &[(&str, T)],
+) -> Result<T, rmcp::ErrorData> {
+    let name = value.unwrap_or(default);
+    table
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, v)| *v)
+        .ok_or_else(|| {
+            let allowed: Vec<&str> = table.iter().map(|(n, _)| *n).collect();
+            rmcp::ErrorData::invalid_params(
+                format!(
+                    "unknown {field} '{name}' - use one of: {}",
+                    allowed.join(", ")
+                ),
+                None,
+            )
+        })
+}
+
 /// Run a subprocess tool and format the MCP response.
 ///
 /// Collapses the ~12-line skeleton every `run_*` handler repeated: execute via
@@ -263,6 +290,27 @@ pub(crate) fn cmd_result(exit: i32, stdout: &str, stderr: &str) -> executor::Com
         success: exit == 0,
         warning: (quality == executor::OutputQuality::Empty).then(|| "minimal output".into()),
         quality,
+    }
+}
+
+#[cfg(test)]
+mod preset_tests {
+    const TABLE: &[(&str, u8)] = &[("quick", 1), ("deep", 2)];
+
+    #[test]
+    fn none_is_the_default_and_names_are_looked_up() {
+        assert_eq!(super::preset("scan_type", None, "quick", TABLE).unwrap(), 1);
+        assert_eq!(
+            super::preset("scan_type", Some("deep"), "quick", TABLE).unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    fn an_unknown_name_is_refused_with_the_allowed_names() {
+        let err = super::preset("scan_type", Some("stealth"), "quick", TABLE).unwrap_err();
+        assert_eq!(err.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+        assert!(err.message.contains("'stealth'") && err.message.contains("quick, deep"));
     }
 }
 

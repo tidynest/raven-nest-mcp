@@ -23,6 +23,21 @@ pub struct HttpxRequest {
     pub timeout_secs: Option<u64>,
 }
 
+/// `scan_type` presets and the httpx flags each one adds.
+const SCAN_TYPES: &[(&str, &[&str])] = &[
+    ("probe", &["-sc", "-title", "-wc", "-cl"]),
+    (
+        "fingerprint",
+        &["-sc", "-title", "-td", "-server", "-method"],
+    ),
+    (
+        "full",
+        &[
+            "-sc", "-title", "-td", "-server", "-method", "-favicon", "-jarm", "-ip", "-cname",
+        ],
+    ),
+];
+
 /// Execute httpx to probe and fingerprint an HTTP target.
 pub async fn run(
     config: &RavenConfig,
@@ -40,14 +55,7 @@ pub async fn run(
     ];
 
     // Scan type presets control which fields httpx extracts.
-    let preset: &[&str] = match req.scan_type.as_deref() {
-        Some("fingerprint") => &["-sc", "-title", "-td", "-server", "-method"],
-        Some("full") => &[
-            "-sc", "-title", "-td", "-server", "-method", "-favicon", "-jarm", "-ip", "-cname",
-        ],
-        // "probe" (default)
-        _ => &["-sc", "-title", "-wc", "-cl"],
-    };
+    let preset = super::preset("scan_type", req.scan_type.as_deref(), "probe", SCAN_TYPES)?;
     args.extend(preset.iter().map(|s| s.to_string()));
 
     if let Some(timeout) = req.timeout_secs {
