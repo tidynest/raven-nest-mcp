@@ -41,6 +41,9 @@ name is refused instead of running the default.
 - `docs/METASPLOIT.md` said `lhost`, `lport` and `options` were left out of
   the `msf_exploit` confirmation hash. They have been part of it since
   0.2.7.
+- `tests/manual_test_harness.py` has a `quick` tier that needs no lab
+  target and takes about a minute, prints each test's duration, and expects
+  the new error results from #39 and #36.
 - `tests/manual_test_harness.py` no longer scans `10.0.0.0/8`. Test V.3 now
   uses `127.0.0.0/30`. The harness also runs the server on a copy of the
   config with the context budget off, creates the list files its hydra tests

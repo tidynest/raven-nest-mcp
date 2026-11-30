@@ -1832,6 +1832,9 @@ Rust unit and integration tests cover
 # Run all phases
 python3 -u tests/manual_test_harness.py all
 
+# Quick tier: about a minute, no lab target, no scans
+python3 -u tests/manual_test_harness.py quick
+
 # Run specific phases
 python3 -u tests/manual_test_harness.py phase0          # ping_target
 python3 -u tests/manual_test_harness.py phase1          # nmap, whatweb, masscan, testssl

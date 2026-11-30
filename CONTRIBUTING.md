@@ -166,12 +166,19 @@ cargo build --release
 ```
 
 ```bash
-python3 -u tests/manual_test_harness.py phase0
+python3 -u tests/manual_test_harness.py quick
 ```
 
-- **Phases 0 and 4 to 7** finish in a few minutes.
-- **Phases 2 and 3** run real scans and need a lab target such as bWAPP or
-  Juice Shop on localhost.
+- **`quick`** takes about a minute and needs no lab target. It runs phase
+  0, the findings phases, the lenient and unknown-field checks, and every
+  test the server refuses before it starts a tool. Run it on every change.
+- **The other phases** run real scans and need a lab target such as bWAPP
+  or Juice Shop on localhost. Phase 7 also sends testssl to `example.com`.
+  A full run takes about an hour, so run it before a release or for the
+  phases your change touches.
+- **Each test prints its duration**, and the summary names the slowest.
+- **`RAVEN_SERVER`** points the harness at a binary outside `target/`, for
+  example one built into a shared `CARGO_TARGET_DIR`.
 
 The phases are listed in [docs/USAGE.md](docs/USAGE.md#testing).
 
