@@ -1178,7 +1178,7 @@ Raven Nest - pentesting toolkit.
 9. Discovery: nmap results accumulate per host - list_targets / get_target_info recall ports, services, versions. diff_scans compares two completed nmap scans (launch_scan + get_scan_status) for changes.
 
 ## Tool Timing
-- Fast (1-5s): ping_target, run_whatweb, http_request, run_ffuf, run_masscan, run_subfinder, run_httpx, run_dnsx, run_dalfox
+- Fast (1-5s): ping_target, run_whatweb, http_request, run_ffuf, run_masscan, run_subfinder, run_httpx, run_dnsx, run_dalfox, msf_sessions
 - Medium (5-30s): run_nmap (quick/service), run_wpscan, run_dnsrecon, msf_search, msf_module_info
 - Slow (30-300s): run_nmap (os/vuln), run_nuclei, run_nikto, run_testssl, run_feroxbuster, run_katana, run_sqlmap, run_hydra, run_enum4linux_ng, run_john, run_gitleaks, run_trufflehog, run_netexec, msf_exploit, msf_auxiliary, msf_post
 
@@ -1280,5 +1280,29 @@ mod tests {
             text.contains("Finding saved"),
             "save_finding must survive budget exhaustion: {text}"
         );
+    }
+
+    /// Every scanner and Metasploit tool needs a line in the instructions'
+    /// Tool Timing section, or a client has no idea how long to wait for it.
+    /// Five tools went missing there before this check existed.
+    #[test]
+    fn every_scan_tool_has_a_timing_hint() {
+        let timing = SERVER_INSTRUCTIONS
+            .split("## Tool Timing")
+            .nth(1)
+            .and_then(|s| s.split("\n## ").next())
+            .expect("instructions have a Tool Timing section");
+        // Whole words only, so a future run_dns cannot hide behind run_dnsx.
+        let listed: Vec<&str> = timing
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .collect();
+        let missing: Vec<String> = RavenServer::tool_router()
+            .list_all()
+            .into_iter()
+            .map(|t| t.name.into_owned())
+            .filter(|n| n.starts_with("run_") || n.starts_with("msf_"))
+            .filter(|n| !listed.contains(&n.as_str()))
+            .collect();
+        assert!(missing.is_empty(), "no Tool Timing entry for {missing:?}");
     }
 }
