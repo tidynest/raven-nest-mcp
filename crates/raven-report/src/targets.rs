@@ -118,7 +118,7 @@ impl TargetStore {
     /// Create or open a store at `targets_dir`, rebuilding the listing index
     /// from the files on disk. Corrupt files are skipped with a warning.
     pub fn new(targets_dir: PathBuf) -> Result<Self, String> {
-        fs::create_dir_all(&targets_dir).map_err(|e| {
+        raven_core::safety::ensure_dir_secure(&targets_dir).map_err(|e| {
             format!(
                 "failed to create targets directory {}: {e}",
                 targets_dir.display()
@@ -216,10 +216,9 @@ impl TargetStore {
         }
 
         // Atomic write via temp file + rename (same pattern as FindingStore).
-        let tmp = path.with_extension("json.tmp");
         let json = serde_json::to_string_pretty(&record).map_err(|e| e.to_string())?;
-        fs::write(&tmp, json).map_err(|e| format!("disk write failed: {e}"))?;
-        fs::rename(&tmp, &path).map_err(|e| format!("disk rename failed: {e}"))?;
+        raven_core::safety::write_file_atomic_secure(&path, json)
+            .map_err(|e| format!("disk write failed: {e}"))?;
 
         self.index.insert(
             host.to_string(),
@@ -270,6 +269,20 @@ mod tests {
             service: service.into(),
             version: version.into(),
         }
+    }
+
+    /// The targets directory is 0700 and each host file 0600 (#35).
+    #[test]
+    fn targets_dir_and_files_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let dir = tempfile::tempdir().unwrap();
+        let targets_dir = dir.path().join("targets");
+        let mut s = TargetStore::new(targets_dir.clone()).unwrap();
+        s.observe("10.0.0.1", "nmap", &[obs(22, "ssh", "")], &[])
+            .unwrap();
+        assert_eq!(mode(&targets_dir), 0o700);
+        assert_eq!(mode(&s.record_path("10.0.0.1")), 0o600);
     }
 
     #[test]

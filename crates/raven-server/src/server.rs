@@ -105,6 +105,14 @@ impl RavenServer {
         let scan_manager =
             raven_core::scan_manager::ScanManager::new(std::sync::Arc::clone(&config));
         let _ = raven_core::safety::ensure_dir_secure(&config.execution.output_dir);
+        // ensure_dir_secure leaves an existing directory's mode alone.
+        if let Some(mode) = raven_core::safety::loose_mode(&config.execution.output_dir) {
+            tracing::warn!(
+                "output_dir {} has mode {mode:o}, so other local users may reach findings, \
+                 reports and scan output; run chmod 700 on it",
+                config.execution.output_dir
+            );
+        }
         let findings_dir = std::path::PathBuf::from(&config.execution.output_dir).join("findings");
         let finding_store = std::sync::Arc::new(std::sync::RwLock::new(
             raven_report::store::FindingStore::new(findings_dir)
