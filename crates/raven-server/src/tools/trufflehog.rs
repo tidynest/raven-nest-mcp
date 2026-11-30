@@ -20,7 +20,7 @@
 //! and is gitleaks' job anyway. Add a `git` mode here only if a use case appears.
 
 use raven_core::{config::RavenConfig, executor};
-use rmcp::model::{CallToolResult, ContentBlock};
+use rmcp::model::CallToolResult;
 use rmcp::schemars;
 
 /// MCP request schema for `run_trufflehog`.
@@ -69,9 +69,8 @@ pub async fn run(
     } else {
         Vec::new()
     };
-    let output = super::format_output("trufflehog", &result, parse_trufflehog);
     Ok((
-        CallToolResult::success(vec![ContentBlock::text(output)]),
+        super::format_output("trufflehog", &result, parse_trufflehog),
         findings,
     ))
 }

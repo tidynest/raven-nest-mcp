@@ -30,6 +30,14 @@ pub struct NmapRequest {
     pub scan_type: Option<String>,
 }
 
+/// `scan_type` presets and the nmap flags each one adds.
+const SCAN_TYPES: &[(&str, &[&str])] = &[
+    ("quick", &["-T4"]),
+    ("service", &["-sV"]),
+    ("os", &["-O"]),
+    ("vuln", &["-sV", "--script=vuln"]),
+];
+
 /// Execute an nmap scan, parse XML output, and return structured results.
 ///
 /// When `targets` is provided, a successful XML parse is also merged into the
@@ -44,6 +52,8 @@ pub async fn run(
     targets: Option<&std::sync::RwLock<raven_report::targets::TargetStore>>,
 ) -> Result<(CallToolResult, Vec<crate::tools::extract::ExtractedFinding>), rmcp::ErrorData> {
     safety::validate_target(&req.target).map_err(crate::error::to_mcp)?;
+    let scan_type = req.scan_type.as_deref().unwrap_or("quick");
+    let preset = super::preset("scan_type", req.scan_type.as_deref(), "quick", SCAN_TYPES)?;
 
     let _ticker = crate::progress::ProgressTicker::start(
         peer,
@@ -53,23 +63,15 @@ pub async fn run(
     );
 
     // OS detection needs raw sockets.
-    if req.scan_type.as_deref() == Some("os") {
+    if scan_type == "os" {
         super::require_raw_sockets(config, "nmap", "scan_type 'os'")?;
     }
 
-    // Build arguments based on scan type preset
-    let mut args: Vec<String> = match req.scan_type.as_deref() {
-        Some("service") => vec!["-sV".into()],
-        Some("os") => vec!["-O".into()],
-        Some("vuln") => vec!["-sV".into(), "--script=vuln".into()],
-        _ => {
-            let mut a = vec!["-T4".into()];
-            if req.ports.is_none() {
-                a.push("-F".into());
-            }
-            a
-        }
-    };
+    let mut args: Vec<String> = preset.iter().map(|a| a.to_string()).collect();
+    // The quick scan sticks to the top 100 ports unless the caller named ports.
+    if scan_type == "quick" && req.ports.is_none() {
+        args.push("-F".into());
+    }
 
     // Request XML output to stdout for structured parsing
     args.extend_from_slice(&["-oX".into(), "-".into()]);
@@ -86,6 +88,15 @@ pub async fn run(
     let result = executor::run(config, "nmap", Some(req.target.as_str()), &arg_refs, None)
         .await
         .map_err(crate::error::to_mcp)?;
+
+    // A failed run must not reach the parsers: its XML still holds a summary
+    // ("1 up") that reads like a scan that found nothing.
+    if let Some(reason) = nmap_failure(&result) {
+        return Ok((
+            CallToolResult::error(vec![ContentBlock::text(reason)]),
+            Vec::new(),
+        ));
+    }
 
     // Try structured XML parsing; fall back to raw output on failure
     let mut findings = Vec::new();
@@ -115,6 +126,32 @@ pub async fn run(
     }
 
     Ok((call_result, findings))
+}
+
+/// Why an nmap run did not scan, or `None` if it did.
+///
+/// nmap reports its own fatal errors, such as a raw socket it may not open, in
+/// `<finished exit="error" errormsg="...">` with plenty of XML around it, so
+/// the generic empty-output check misses them. A non-zero exit fails too.
+fn nmap_failure(result: &executor::CommandResult) -> Option<String> {
+    let xml_error = parse_doc(&result.stdout).and_then(|doc| {
+        doc.descendants()
+            .find(|n| n.has_tag_name("finished") && n.attribute("exit") == Some("error"))
+            .map(|f| {
+                f.attribute("errormsg")
+                    .unwrap_or("no reason given")
+                    .to_string()
+            })
+    });
+    let mut msg = match (xml_error, result.success) {
+        (Some(reason), _) => format!("nmap could not run the scan: {reason}"),
+        (None, false) => format!("nmap failed (exit {:?})", result.exit_code),
+        (None, true) => return None,
+    };
+    if let Some(excerpt) = result.stderr_excerpt() {
+        msg.push_str(&format!("\nstderr: {excerpt}"));
+    }
+    Some(msg)
 }
 
 /// Compress multi-line script output to a single line with "+N more" suffix.
@@ -614,6 +651,29 @@ pub fn parse_nmap_xml(xml: &str, max_hosts: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::cmd_result;
+
+    #[test]
+    fn xml_exit_error_is_a_failure_that_quotes_nmap() {
+        let xml = r#"<?xml version="1.0"?><nmaprun><runstats><finished elapsed="0.01" exit="error" errormsg="Couldn't open a raw socket. Error: Operation not permitted (1)"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>"#;
+        let reason = nmap_failure(&cmd_result(0, xml, "")).expect("failure");
+        assert!(reason.contains("raw socket"), "{reason}");
+    }
+
+    #[test]
+    fn nonzero_exit_is_a_failure_with_stderr() {
+        let reason = nmap_failure(&cmd_result(1, "", "Failed to resolve \"nohost\".")).unwrap();
+        assert!(
+            reason.contains("exit Some(1)") && reason.contains("nohost"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn successful_xml_is_not_a_failure() {
+        let xml = r#"<?xml version="1.0"?><nmaprun><runstats><finished elapsed="0.02" exit="success"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>"#;
+        assert!(nmap_failure(&cmd_result(0, xml, "")).is_none());
+    }
 
     #[test]
     fn parse_valid_xml_extracts_host_and_ports() {

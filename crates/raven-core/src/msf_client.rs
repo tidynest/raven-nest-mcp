@@ -94,7 +94,7 @@ pub struct MsfClient {
     http: reqwest::Client,
     /// Current auth token, refreshed transparently.
     token: Mutex<Option<String>>,
-    /// Pending exploit confirmation hash (module+target+options).
+    /// Pending exploit confirmation hash over every `msf_exploit` parameter.
     pending_confirmation: Mutex<Option<u64>>,
 }
 

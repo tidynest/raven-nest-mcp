@@ -26,6 +26,13 @@ pub struct KatanaRequest {
     pub timeout_secs: Option<u64>,
 }
 
+/// `scan_type` presets and the katana flags each one adds.
+const SCAN_TYPES: &[(&str, &[&str])] = &[
+    ("passive", &[]),
+    ("standard", &["-jc"]),
+    ("deep", &["-jc", "-hl"]),
+];
+
 /// Execute katana to crawl a target and enumerate endpoints.
 pub async fn run(
     config: &RavenConfig,
@@ -60,12 +67,12 @@ pub async fn run(
     ];
 
     // Scan type presets control JavaScript parsing and headless crawling.
-    let preset: &[&str] = match req.scan_type.as_deref() {
-        Some("passive") => &[],
-        Some("deep") => &["-jc", "-hl"],
-        // "standard" (default)
-        _ => &["-jc"],
-    };
+    let preset = super::preset(
+        "scan_type",
+        req.scan_type.as_deref(),
+        "standard",
+        SCAN_TYPES,
+    )?;
     args.extend(preset.iter().map(|s| s.to_string()));
 
     // Reduce concurrency/rate against localhost to avoid self-DoS.

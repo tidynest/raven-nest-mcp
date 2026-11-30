@@ -7,11 +7,7 @@
 //! tag-based template selection (e.g. `cve,oast`).
 
 use raven_core::{config::RavenConfig, executor, safety};
-use rmcp::{
-    Peer, RoleServer,
-    model::{CallToolResult, ContentBlock},
-    schemars,
-};
+use rmcp::{Peer, RoleServer, model::CallToolResult, schemars};
 
 /// MCP request schema for `run_nuclei`.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -71,10 +67,9 @@ pub async fn run(
     } else {
         Vec::new()
     };
-    let output = super::format_output("nuclei", &result, |s| parse_nuclei_jsonl(s, result_limit));
-
     // Machine-readable form for MCP clients, exposed as `structured_content`.
-    let mut call_result = CallToolResult::success(vec![ContentBlock::text(output)]);
+    let mut call_result =
+        super::format_output("nuclei", &result, |s| parse_nuclei_jsonl(s, result_limit));
     if let Some(value) = structured_nuclei(&result.stdout, result_limit) {
         call_result.structured_content = Some(value);
     }

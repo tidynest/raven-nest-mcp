@@ -8,11 +8,7 @@
 //! Maximum is capped at 200 regardless of input.
 
 use raven_core::{config::RavenConfig, executor, safety};
-use rmcp::{
-    Peer, RoleServer,
-    model::{CallToolResult, ContentBlock},
-    schemars,
-};
+use rmcp::{Peer, RoleServer, model::CallToolResult, schemars};
 
 /// Default wordlist path (SecLists raft-medium-directories).
 const DEFAULT_WORDLIST: &str =
@@ -98,17 +94,9 @@ pub async fn run(
     .await
     .map_err(crate::error::to_mcp)?;
 
-    let output = if result.success {
-        let mut out = parse_feroxbuster_output(&result.stdout, result_limit)
-            .unwrap_or_else(|| result.stdout.clone());
-        if let Some(ref warning) = result.warning {
-            out.push_str(&format!("\n\n⚠ {warning}"));
-        }
-        out
-    } else {
-        crate::error::format_result("feroxbuster", &result)
-    };
-    Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
+    Ok(super::format_output("feroxbuster", &result, |s| {
+        parse_feroxbuster_output(s, result_limit)
+    }))
 }
 
 /// Parse feroxbuster quiet-mode output to extract discovered URLs.

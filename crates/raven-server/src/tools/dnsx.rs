@@ -23,6 +23,16 @@ pub struct DnsxRequest {
     pub timeout_secs: Option<u64>,
 }
 
+/// `scan_type` presets and the dnsx flags each one adds.
+const SCAN_TYPES: &[(&str, &[&str])] = &[
+    ("resolve", &["-a", "-aaaa", "-resp"]),
+    (
+        "records",
+        &["-a", "-aaaa", "-cname", "-mx", "-ns", "-txt", "-resp"],
+    ),
+    ("recon", &["-a", "-aaaa", "-cname", "-ptr", "-asn", "-resp"]),
+];
+
 /// Execute dnsx to resolve DNS records for a domain.
 pub async fn run(
     config: &RavenConfig,
@@ -39,12 +49,7 @@ pub async fn run(
     ];
 
     // Scan type presets control which record types dnsx queries.
-    let preset: &[&str] = match req.scan_type.as_deref() {
-        Some("records") => &["-a", "-aaaa", "-cname", "-mx", "-ns", "-txt", "-resp"],
-        Some("recon") => &["-a", "-aaaa", "-cname", "-ptr", "-asn", "-resp"],
-        // "resolve" (default)
-        _ => &["-a", "-aaaa", "-resp"],
-    };
+    let preset = super::preset("scan_type", req.scan_type.as_deref(), "resolve", SCAN_TYPES)?;
     args.extend(preset.iter().map(|s| s.to_string()));
 
     if let Some(timeout) = req.timeout_secs {

@@ -38,6 +38,33 @@ pub(crate) fn require_raw_sockets(
     ))
 }
 
+/// Look up a named preset in `table`. `None` picks `default`. An unknown name
+/// is an invalid-params error that lists the allowed names: a model that asks
+/// for a scan the server does not have must not get the default and believe
+/// it got what it asked for (#36).
+pub(crate) fn preset<T: Copy>(
+    field: &str,
+    value: Option<&str>,
+    default: &str,
+    table: &[(&str, T)],
+) -> Result<T, rmcp::ErrorData> {
+    let name = value.unwrap_or(default);
+    table
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, v)| *v)
+        .ok_or_else(|| {
+            let allowed: Vec<&str> = table.iter().map(|(n, _)| *n).collect();
+            rmcp::ErrorData::invalid_params(
+                format!(
+                    "unknown {field} '{name}' - use one of: {}",
+                    allowed.join(", ")
+                ),
+                None,
+            )
+        })
+}
+
 /// Run a subprocess tool and format the MCP response.
 ///
 /// Collapses the ~12-line skeleton every `run_*` handler repeated: execute via
@@ -59,31 +86,45 @@ pub(crate) async fn run_and_format(
     let result = executor::run(config, tool, target, args, timeout)
         .await
         .map_err(crate::error::to_mcp)?;
-    Ok(CallToolResult::success(vec![ContentBlock::text(
-        format_output(tool, &result, parse),
-    )]))
+    Ok(format_output(tool, &result, parse))
 }
 
-/// Format a completed tool run into user-facing text.
+/// Turn a completed tool run into the MCP result.
 ///
-/// On success, apply `parse` (falling back to raw stdout) and append any quality
-/// warning; on failure defer to [`error::format_result`](crate::error::format_result).
-/// Shared by [`run_and_format`] and the auto-save scanner handlers, which build
-/// the same string but also return extracted findings.
+/// A run that exited non-zero with no output never ran its scan, so it comes
+/// back with `isError` set and the tool's stderr. Otherwise apply `parse`
+/// (falling back to raw stdout) and append any quality warning; a failed run
+/// that still produced output defers to
+/// [`error::format_result`](crate::error::format_result). Shared by
+/// [`run_and_format`] and the auto-save scanner handlers, which also return
+/// extracted findings.
 pub(crate) fn format_output(
     tool: &str,
     result: &executor::CommandResult,
     parse: impl FnOnce(&str) -> Option<String>,
-) -> String {
-    if result.success {
+) -> CallToolResult {
+    if result.failed_without_output() {
+        return CallToolResult::error(vec![ContentBlock::text(crate::error::format_result(
+            tool, result,
+        ))]);
+    }
+    let text = if result.success {
         let mut out = parse(&result.stdout).unwrap_or_else(|| result.stdout.clone());
         if let Some(ref warning) = result.warning {
             out.push_str(&format!("\n\n⚠ {warning}"));
+            // A tool that exits 0 on a rejected option leaves the reason on
+            // stderr only (whatweb did this with an unknown aggression level).
+            if result.quality == executor::OutputQuality::Empty
+                && let Some(excerpt) = result.stderr_excerpt()
+            {
+                out.push_str(&format!("\nstderr: {excerpt}"));
+            }
         }
         out
     } else {
         crate::error::format_result(tool, result)
-    }
+    };
+    CallToolResult::success(vec![ContentBlock::text(text)])
 }
 
 /// First `n` characters of `s`, on a char boundary.
@@ -204,7 +245,8 @@ pub(crate) fn require_input_file(path: &str, output_dir: &str) -> Result<(), rmc
             format!(
                 "file not found: {path} - install it (the default wordlists come from the \
                  seclists package) or pass a file that exists under /usr/share/, /usr/lib/ \
-                 or the output directory"
+                 or the output directory. The container image ships no wordlists: mount \
+                 them, for example `-v /usr/share/seclists:/usr/share/seclists:ro`"
             ),
             None,
         ));
@@ -231,6 +273,94 @@ pub(crate) fn validate_port_spec(spec: &str) -> Result<(), rmcp::ErrorData> {
         ));
     }
     Ok(())
+}
+
+/// A [`executor::CommandResult`] for tests, with the quality the executor
+/// would assign to `stdout`.
+#[cfg(test)]
+pub(crate) fn cmd_result(exit: i32, stdout: &str, stderr: &str) -> executor::CommandResult {
+    let quality = if stdout.chars().count() < 50 {
+        executor::OutputQuality::Empty
+    } else {
+        executor::OutputQuality::Complete
+    };
+    executor::CommandResult {
+        exit_code: Some(exit),
+        stdout: stdout.into(),
+        stderr: stderr.into(),
+        success: exit == 0,
+        warning: (quality == executor::OutputQuality::Empty).then(|| "minimal output".into()),
+        quality,
+    }
+}
+
+#[cfg(test)]
+mod preset_tests {
+    const TABLE: &[(&str, u8)] = &[("quick", 1), ("deep", 2)];
+
+    #[test]
+    fn none_is_the_default_and_names_are_looked_up() {
+        assert_eq!(super::preset("scan_type", None, "quick", TABLE).unwrap(), 1);
+        assert_eq!(
+            super::preset("scan_type", Some("deep"), "quick", TABLE).unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    fn an_unknown_name_is_refused_with_the_allowed_names() {
+        let err = super::preset("scan_type", Some("stealth"), "quick", TABLE).unwrap_err();
+        assert_eq!(err.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+        assert!(err.message.contains("'stealth'") && err.message.contains("quick, deep"));
+    }
+}
+
+#[cfg(test)]
+mod format_output_tests {
+    use super::{cmd_result, format_output};
+
+    fn text(r: &rmcp::model::CallToolResult) -> &str {
+        r.content[0]
+            .as_text()
+            .map(|t| t.text.as_str())
+            .unwrap_or("")
+    }
+
+    #[test]
+    fn a_run_that_never_scanned_is_an_error_with_its_stderr() {
+        let r = format_output(
+            "ffuf",
+            &cmd_result(1, "", "Encountered error(s): bad -w"),
+            |_| None,
+        );
+        assert_eq!(r.is_error, Some(true));
+        assert!(text(&r).contains("bad -w"));
+    }
+
+    #[test]
+    fn a_failed_run_with_output_stays_a_result() {
+        let out = "x".repeat(80);
+        let r = format_output("wpscan", &cmd_result(5, &out, ""), |_| None);
+        assert_ne!(r.is_error, Some(true));
+    }
+
+    #[test]
+    fn exit_zero_with_no_output_shows_stderr_under_the_warning() {
+        let r = format_output(
+            "whatweb",
+            &cmd_result(0, "", "Unknown aggression level 9"),
+            |_| None,
+        );
+        assert_ne!(r.is_error, Some(true));
+        assert!(text(&r).contains("stderr: Unknown aggression level 9"));
+    }
+
+    #[test]
+    fn a_healthy_run_goes_through_the_parser() {
+        let out = "y".repeat(80);
+        let r = format_output("httpx", &cmd_result(0, &out, ""), |_| Some("parsed".into()));
+        assert_eq!(text(&r), "parsed");
+    }
 }
 
 #[cfg(test)]

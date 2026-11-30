@@ -8,11 +8,7 @@
 //! `--quiet --sneaky` instead.
 
 use raven_core::{config::RavenConfig, executor, safety};
-use rmcp::{
-    Peer, RoleServer,
-    model::{CallToolResult, ContentBlock},
-    schemars,
-};
+use rmcp::{Peer, RoleServer, model::CallToolResult, schemars};
 
 /// MCP request schema for `run_testssl`.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -25,6 +21,9 @@ pub struct TestsslRequest {
     #[schemars(description = "Severity filter: 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'")]
     pub severity: Option<String>,
 }
+
+/// Minimum severities testssl.sh accepts for `--severity`.
+const SEVERITIES: &[(&str, ())] = &[("LOW", ()), ("MEDIUM", ()), ("HIGH", ()), ("CRITICAL", ())];
 
 /// Execute testssl.sh with optional quick mode and severity filtering.
 pub async fn run(
@@ -49,12 +48,12 @@ pub async fn run(
         args.extend(["--quiet".to_string(), "--sneaky".into()]);
     }
 
-    // Validate and apply severity filter (case-insensitive input)
+    // Severity filter, case-insensitive. An unknown level is refused rather
+    // than dropped, which would report every severity.
     if let Some(ref sev) = req.severity {
-        let valid = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
-        if valid.contains(&sev.to_uppercase().as_str()) {
-            args.extend(["--severity".into(), sev.to_uppercase()]);
-        }
+        let sev = sev.to_uppercase();
+        super::preset("severity", Some(&sev), "LOW", SEVERITIES)?;
+        args.extend(["--severity".into(), sev]);
     }
 
     args.push(req.target.clone());
@@ -75,9 +74,8 @@ pub async fn run(
     } else {
         Vec::new()
     };
-    let output = super::format_output("testssl.sh", &result, parse_testssl_output);
     Ok((
-        CallToolResult::success(vec![ContentBlock::text(output)]),
+        super::format_output("testssl.sh", &result, parse_testssl_output),
         findings,
     ))
 }

@@ -1,12 +1,16 @@
 #!/usr/bin/env python3 -u
 """
 Raven-Nest-MCP Comprehensive Test Harness
-Executes ~294 test cases against the MCP server via JSON-RPC/stdio.
+Executes about 300 test cases against the MCP server via JSON-RPC/stdio.
 
 Usage:
     python3 tests/manual_test_harness.py [phase...]
-    Phases: phase0 phase1 phase2 phase3 phase4 phase5 phase6 phase7 all
+    Phases: quick phase0 phase1 phase2 phase3 phase4 phase5 phase6 phase7 all
     Default: all
+
+`quick` takes a few minutes and needs no lab target: phase 0, the findings
+phases, the lenient and unknown-field checks, and every test the server
+refuses before it starts a tool. The full run takes about an hour.
 """
 
 import json, subprocess, sys, time, os, re, threading, queue
@@ -175,6 +179,7 @@ class Runner:
 
     def run(self, t):
         tid = t["id"]; desc = t["desc"]; tool = t["tool"]
+        self._started = time.monotonic()
         timeout = t.get("timeout", 30)
 
         # Skip conditions
@@ -246,11 +251,12 @@ class Runner:
         self._record(tid, desc, "PASS", text[:120].replace("\n", " "))
 
     def _record(self, tid, desc, status, msg):
+        secs = time.monotonic() - self._started
         colour = {"PASS": G, "FAIL": R, "SKIP": Y, "TIMEOUT": Y}[status]
-        print(f"  {colour}{status:7s}{Z} {tid:8s} {desc[:60]}")
+        print(f"  {colour}{status:7s}{Z} {tid:8s} {secs:6.1f}s  {desc[:60]}")
         if status == "FAIL":
             print(f"           {R}→ {msg}{Z}")
-        self.results.append((tid, status, msg))
+        self.results.append((tid, status, msg, secs))
         self.counts[status] = self.counts.get(status, 0) + 1
 
     def phase(self, name, tests):
@@ -267,9 +273,11 @@ class Runner:
         print(f"{'═'*60}{Z}")
         if self.counts["FAIL"]:
             print(f"\n{R}{B}Failed tests:{Z}")
-            for tid, status, msg in self.results:
+            for tid, status, msg, _ in self.results:
                 if status == "FAIL":
                     print(f"  {tid}: {msg[:120]}")
+        slowest = sorted(self.results, key=lambda r: r[3], reverse=True)[:5]
+        print(f"\nSlowest: " + ", ".join(f"{tid} {secs:.0f}s" for tid, _, _, secs in slowest))
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -319,7 +327,7 @@ PHASE_1_NMAP = [
     {"id": "2.7",  "desc": "scan_type=os (non-root)","tool": "run_nmap", "args": {"target": "127.0.0.1", "scan_type": "os"},                        "error": "either", "any_of": ["root", "privilege", "permission"]},
     {"id": "2.8",  "desc": "scan_type=vuln bWAPP",   "tool": "run_nmap", "args": {"target": "127.0.0.1", "scan_type": "vuln", "ports": "80"},       "any_of": ["vuln", "script", "cve", "http", "open"], "timeout": 300},
     {"id": "2.9",  "desc": "scan_type=quick",        "tool": "run_nmap", "args": {"target": "127.0.0.1", "scan_type": "quick"},                     "any_of": ["open", "port", "host"], "timeout": 60},
-    {"id": "2.10", "desc": "Invalid scan_type",      "tool": "run_nmap", "args": {"target": "127.0.0.1", "scan_type": "stealth"},                   "any_of": ["open", "port", "host"], "timeout": 60},
+    {"id": "2.10", "desc": "Invalid scan_type",      "tool": "run_nmap", "args": {"target": "127.0.0.1", "scan_type": "stealth"},                   "error": True, "any_of": ["unknown scan_type", "quick, service"]},
     {"id": "2.11", "desc": "CIDR /32",               "tool": "run_nmap", "args": {"target": "127.0.0.1/32"},                                        "any_of": ["open", "port", "host"], "timeout": 60},
     {"id": "2.12", "desc": "Empty target",           "tool": "run_nmap", "args": {"target": ""},                                                    "error": True},
     {"id": "2.13", "desc": "Shell injection",        "tool": "run_nmap", "args": {"target": "127.0.0.1; rm -rf /"},                                 "error": True, "any_of": ["forbidden", "invalid", "rejected"]},
@@ -335,9 +343,9 @@ PHASE_1_WHATWEB = [
     {"id": "3.5",  "desc": "aggression=aggressive",  "tool": "run_whatweb", "args": {"target": "http://127.0.0.1", "aggression": "aggressive"},                   "any_of": ["apache", "php", "http"], "timeout": 120},
     {"id": "3.6",  "desc": "With cookie",            "tool": "run_whatweb", "args": {"target": "http://127.0.0.1", "cookie": "PHPSESSID={BWAPP_COOKIE}"},         "any_of": ["apache", "php", "http"], "skip_if": "BWAPP_COOKIE", "timeout": 30},
     {"id": "3.7",  "desc": "aggressive + cookie",    "tool": "run_whatweb", "args": {"target": "http://127.0.0.1", "aggression": "aggressive", "cookie": "PHPSESSID={BWAPP_COOKIE}"}, "any_of": ["apache", "php", "http"], "skip_if": "BWAPP_COOKIE", "timeout": 120},
-    {"id": "3.8",  "desc": "Invalid aggression",     "tool": "run_whatweb", "args": {"target": "http://127.0.0.1", "aggression": "maximum"},                     "any_of": ["apache", "php", "http"], "timeout": 30},
-    {"id": "3.9",  "desc": "Bare hostname",          "tool": "run_whatweb", "args": {"target": "localhost"},                                                     "any_of": ["apache", "php", "http", "error"], "timeout": 30},
-    {"id": "3.10", "desc": "HTTPS URL",              "tool": "run_whatweb", "args": {"target": "https://localhost"},                                              "any_of": ["error", "ssl", "tls", "fail", "refused", "http"], "timeout": 30},
+    {"id": "3.8",  "desc": "Invalid aggression",     "tool": "run_whatweb", "args": {"target": "http://127.0.0.1", "aggression": "maximum"},                     "error": True, "any_of": ["unknown aggression", "stealthy"]},
+    {"id": "3.9",  "desc": "Bare hostname",          "tool": "run_whatweb", "args": {"target": "localhost"},                                                     "error": "either", "any_of": ["apache", "php", "http", "error"], "timeout": 30},
+    {"id": "3.10", "desc": "HTTPS URL",              "tool": "run_whatweb", "args": {"target": "https://localhost"},                                              "error": "either", "any_of": ["error", "ssl", "tls", "fail", "refused", "http"], "timeout": 30},
     {"id": "3.11", "desc": "Empty target",           "tool": "run_whatweb", "args": {"target": ""},                                                              "error": True},
     {"id": "3.12", "desc": "Shell injection in URL", "tool": "run_whatweb", "args": {"target": "http://localhost/$(whoami)"},                                     "error": True, "any_of": ["forbidden", "invalid", "rejected"]},
 ]
@@ -354,20 +362,20 @@ PHASE_1_MASSCAN = [
 ]
 
 PHASE_1_TESTSSL = [
-    {"id": "11.1",  "desc": "Minimal - hostname",   "tool": "run_testssl", "args": {"target": "localhost"},                                      "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
-    {"id": "11.2",  "desc": "host:port",             "tool": "run_testssl", "args": {"target": "localhost:443"},                                  "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
-    {"id": "11.3",  "desc": "quick=true",            "tool": "run_testssl", "args": {"target": "localhost:443", "quick": True},                   "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 60},
-    {"id": "11.4",  "desc": "quick=false",           "tool": "run_testssl", "args": {"target": "localhost:443", "quick": False},                  "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
-    {"id": "11.5",  "desc": "quick=null",            "tool": "run_testssl", "args": {"target": "localhost:443", "quick": None},                   "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
-    {"id": "11.6",  "desc": "severity=LOW",          "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "LOW"},               "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
-    {"id": "11.7",  "desc": "severity=HIGH",         "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "HIGH"},              "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
-    {"id": "11.8",  "desc": "severity=CRITICAL",     "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "CRITICAL"},          "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
-    {"id": "11.9",  "desc": "severity=MEDIUM",       "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "MEDIUM"},            "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
-    {"id": "11.10", "desc": "severity lowercase",    "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "high"},              "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
-    {"id": "11.11", "desc": "severity mixed case",   "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "Medium"},            "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
-    {"id": "11.12", "desc": "Invalid severity",      "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "urgent"},            "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
-    {"id": "11.13", "desc": "quick + severity",      "tool": "run_testssl", "args": {"target": "localhost:443", "quick": True, "severity": "HIGH"}, "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 60},
-    {"id": "11.14", "desc": "URL format",            "tool": "run_testssl", "args": {"target": "https://localhost"},                              "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
+    {"id": "11.1",  "desc": "Minimal - hostname",   "tool": "run_testssl", "args": {"target": "localhost"},                                      "error": "either", "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
+    {"id": "11.2",  "desc": "host:port",             "tool": "run_testssl", "args": {"target": "localhost:443"},                                  "error": "either", "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
+    {"id": "11.3",  "desc": "quick=true",            "tool": "run_testssl", "args": {"target": "localhost:443", "quick": True},                   "error": "either", "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 60},
+    {"id": "11.4",  "desc": "quick=false",           "tool": "run_testssl", "args": {"target": "localhost:443", "quick": False},                  "error": "either", "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
+    {"id": "11.5",  "desc": "quick=null",            "tool": "run_testssl", "args": {"target": "localhost:443", "quick": None},                   "error": "either", "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
+    {"id": "11.6",  "desc": "severity=LOW",          "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "LOW"},               "error": "either", "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
+    {"id": "11.7",  "desc": "severity=HIGH",         "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "HIGH"},              "error": "either", "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
+    {"id": "11.8",  "desc": "severity=CRITICAL",     "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "CRITICAL"},          "error": "either", "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
+    {"id": "11.9",  "desc": "severity=MEDIUM",       "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "MEDIUM"},            "error": "either", "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
+    {"id": "11.10", "desc": "severity lowercase",    "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "high"},              "error": "either", "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
+    {"id": "11.11", "desc": "severity mixed case",   "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "Medium"},            "error": "either", "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
+    {"id": "11.12", "desc": "Invalid severity",      "tool": "run_testssl", "args": {"target": "localhost:443", "severity": "urgent"},            "error": True, "any_of": ["unknown severity", "low, medium"]},
+    {"id": "11.13", "desc": "quick + severity",      "tool": "run_testssl", "args": {"target": "localhost:443", "quick": True, "severity": "HIGH"}, "error": "either", "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 60},
+    {"id": "11.14", "desc": "URL format",            "tool": "run_testssl", "args": {"target": "https://localhost"},                              "error": "either", "any_of": ["ssl", "tls", "error", "fail", "connect", "refused", "couldn't"], "timeout": 120},
     {"id": "11.15", "desc": "Empty target",          "tool": "run_testssl", "args": {"target": ""},                                              "error": True},
 ]
 
@@ -395,7 +403,7 @@ PHASE_2_NIKTO = [
     {"id": "6.1",  "desc": "Minimal - URL",        "tool": "run_nikto", "args": {"target": "http://127.0.0.1"},                                                         "any_of": ["nikto", "+", "server", "host"], "timeout": 300},
     {"id": "6.2",  "desc": "Minimal - hostname",   "tool": "run_nikto", "args": {"target": "localhost"},                                                                "any_of": ["nikto", "+", "server", "host"], "timeout": 300},
     {"id": "6.3",  "desc": "hostname + port=80",    "tool": "run_nikto", "args": {"target": "localhost", "port": 80},                                                   "any_of": ["nikto", "+", "server", "host"], "timeout": 300},
-    {"id": "6.4",  "desc": "hostname + port=443",   "tool": "run_nikto", "args": {"target": "localhost", "port": 443},                                                  "any_of": ["nikto", "+", "ssl", "error", "fail", "refused"], "timeout": 60},
+    {"id": "6.4",  "desc": "hostname + port=443",   "tool": "run_nikto", "args": {"target": "localhost", "port": 443},                                                  "error": "either", "any_of": ["nikto", "+", "ssl", "error", "fail", "refused"], "timeout": 60},
     {"id": "6.5",  "desc": "hostname + port=3000",  "tool": "run_nikto", "args": {"target": "localhost", "port": 3000},                                                 "any_of": ["nikto", "+", "server", "host", "express"], "timeout": 300},
     {"id": "6.6",  "desc": "URL + port (ignored)",  "tool": "run_nikto", "args": {"target": "http://127.0.0.1", "port": 80},                                            "any_of": ["nikto", "+", "server", "host"], "timeout": 300},
     {"id": "6.7",  "desc": "port as string",        "tool": "run_nikto", "args": {"target": "localhost", "port": "80"},                                                 "any_of": ["nikto", "+", "server", "host"], "timeout": 300},
@@ -405,8 +413,8 @@ PHASE_2_NIKTO = [
     {"id": "6.11", "desc": "tuning=fileupload",     "tool": "run_nikto", "args": {"target": "http://127.0.0.1", "tuning": "fileupload"},                                "any_of": ["nikto", "+", "server", "host"], "timeout": 300},
     {"id": "6.12", "desc": "Invalid tuning",        "tool": "run_nikto", "args": {"target": "http://127.0.0.1", "tuning": "stealth"},                                   "any_of": ["nikto", "+", "server", "host"], "timeout": 300},
     {"id": "6.13", "desc": "With cookie",           "tool": "run_nikto", "args": {"target": "http://127.0.0.1", "cookie": "PHPSESSID={BWAPP_COOKIE}"},                  "any_of": ["nikto", "+", "server", "host"], "skip_if": "BWAPP_COOKIE", "timeout": 300},
-    {"id": "6.14", "desc": "Custom timeout",        "tool": "run_nikto", "args": {"target": "http://127.0.0.1", "timeout_secs": 120},                                   "any_of": ["nikto", "+", "server", "host", "timed out", "timeout"], "not_contains": ["120ss"], "timeout": 150},
-    {"id": "6.15", "desc": "timeout as string",     "tool": "run_nikto", "args": {"target": "http://127.0.0.1", "timeout_secs": "60"},                                  "any_of": ["nikto", "+", "server", "host", "timed out", "timeout"], "not_contains": ["60ss"], "timeout": 90},
+    {"id": "6.14", "desc": "Custom timeout",        "tool": "run_nikto", "args": {"target": "http://127.0.0.1", "timeout_secs": 120},                                   "error": "either", "any_of": ["nikto", "+", "server", "host", "timed out", "timeout"], "not_contains": ["120ss"], "timeout": 150},
+    {"id": "6.15", "desc": "timeout as string",     "tool": "run_nikto", "args": {"target": "http://127.0.0.1", "timeout_secs": "60"},                                  "error": "either", "any_of": ["nikto", "+", "server", "host", "timed out", "timeout"], "not_contains": ["60ss"], "timeout": 90},
     {"id": "6.16", "desc": "All params (hostname)",  "tool": "run_nikto", "args": {"target": "localhost", "port": 80, "tuning": "thorough", "cookie": "PHPSESSID={BWAPP_COOKIE}", "timeout_secs": 300}, "any_of": ["nikto", "+", "server", "host"], "skip_if": "BWAPP_COOKIE", "timeout": 350},
     {"id": "6.17", "desc": "URL + tuning + cookie", "tool": "run_nikto", "args": {"target": "http://127.0.0.1", "tuning": "injection", "cookie": "PHPSESSID={BWAPP_COOKIE}"}, "any_of": ["nikto", "+", "server", "host"], "skip_if": "BWAPP_COOKIE", "timeout": 300},
     {"id": "6.18", "desc": "Empty target",          "tool": "run_nikto", "args": {"target": ""},                                                                       "error": True},
@@ -463,7 +471,7 @@ PHASE_3_SQLMAP = [
     {"id": "9.9",  "desc": "risk=3 (above cap)",     "tool": "run_sqlmap", "args": {"url": "http://localhost/sqli_1.php?title=test&action=search", "risk": 3},                                                              "any_of": ["sqlmap", "parameter", "injectable", "dbms", "not appear"], "timeout": 180},
     {"id": "9.10", "desc": "risk as string",          "tool": "run_sqlmap", "args": {"url": "http://localhost/sqli_1.php?title=test&action=search", "risk": "1"},                                                            "any_of": ["sqlmap", "parameter", "injectable", "dbms", "not appear"], "timeout": 180},
     {"id": "9.11", "desc": "technique=B",             "tool": "run_sqlmap", "args": {"url": "http://localhost/sqli_1.php?title=test&action=search", "technique": "B"},                                                       "any_of": ["sqlmap", "parameter", "injectable", "dbms", "not appear", "boolean"], "timeout": 180},
-    {"id": "9.12", "desc": "technique=E",             "tool": "run_sqlmap", "args": {"url": "http://localhost/sqli_1.php?title=test&action=search", "technique": "E"},                                                       "any_of": ["sqlmap", "parameter", "injectable", "dbms", "not appear", "error"], "timeout": 180},
+    {"id": "9.12", "desc": "technique=E",             "tool": "run_sqlmap", "args": {"url": "http://localhost/sqli_1.php?title=test&action=search", "technique": "E"},                                                       "error": "either", "any_of": ["sqlmap", "parameter", "injectable", "dbms", "not appear", "error"], "timeout": 180},
     {"id": "9.13", "desc": "technique=U",             "tool": "run_sqlmap", "args": {"url": "http://localhost/sqli_1.php?title=test&action=search", "technique": "U"},                                                       "any_of": ["sqlmap", "parameter", "injectable", "dbms", "not appear", "union"], "timeout": 180},
     {"id": "9.14", "desc": "technique=T",             "tool": "run_sqlmap", "args": {"url": "http://localhost/sqli_1.php?title=test&action=search", "technique": "T"},                                                       "any_of": ["sqlmap", "parameter", "injectable", "dbms", "not appear", "time"], "timeout": 300},
     {"id": "9.15", "desc": "technique=BEUSTQ",        "tool": "run_sqlmap", "args": {"url": "http://localhost/sqli_1.php?title=test&action=search", "technique": "BEUSTQ"},                                                  "any_of": ["sqlmap", "parameter", "injectable", "dbms", "not appear"], "timeout": 300},
@@ -484,7 +492,7 @@ PHASE_3_HYDRA = [
     {"id": "10.7",  "desc": "tasks=1",               "tool": "run_hydra", "args": {"target": "127.0.0.1", "service": "ssh", "userlist": "/tmp/raven-nest/test-users.txt", "passlist": "/tmp/raven-nest/test-passwords.txt", "tasks": 1},                                                                                    "any_of": ["hydra", "login", "password", "valid", "host", "0 valid"], "timeout": 120},
     {"id": "10.8",  "desc": "tasks as string",       "tool": "run_hydra", "args": {"target": "127.0.0.1", "service": "ssh", "userlist": "/tmp/raven-nest/test-users.txt", "passlist": "/tmp/raven-nest/test-passwords.txt", "tasks": "3"},                                                                                   "any_of": ["hydra", "login", "password", "valid", "host", "0 valid"], "timeout": 120},
     {"id": "10.9",  "desc": "Non-form + form_params","tool": "run_hydra", "args": {"target": "127.0.0.1", "service": "ssh", "userlist": "/tmp/raven-nest/test-users.txt", "passlist": "/tmp/raven-nest/test-passwords.txt", "form_params": "/login:user=^USER^&pass=^PASS^:F=fail"}, "timeout": 120, "error": True, "any_of": ["form_params"]},
-    {"id": "10.10", "desc": "FTP service",           "tool": "run_hydra", "args": {"target": "127.0.0.1", "service": "ftp", "userlist": "/tmp/raven-nest/test-users.txt", "passlist": "/tmp/raven-nest/test-passwords.txt"},                                                                                                "any_of": ["hydra", "error", "fail", "refused", "0 valid"], "timeout": 60},
+    {"id": "10.10", "desc": "FTP service",           "tool": "run_hydra", "args": {"target": "127.0.0.1", "service": "ftp", "userlist": "/tmp/raven-nest/test-users.txt", "passlist": "/tmp/raven-nest/test-passwords.txt"},                                                                                                "error": "either", "any_of": ["hydra", "error", "fail", "refused", "0 valid"], "timeout": 60},
     {"id": "10.11", "desc": "Empty target",          "tool": "run_hydra", "args": {"target": "", "service": "ssh", "userlist": "/tmp/raven-nest/test-users.txt", "passlist": "/tmp/raven-nest/test-passwords.txt"},                                                                                                         "error": True},
     {"id": "10.12", "desc": "Nonexistent userlist",  "tool": "run_hydra", "args": {"target": "127.0.0.1", "service": "ssh", "userlist": "/nonexistent/users.txt", "passlist": "/tmp/raven-nest/test-passwords.txt"}, "error": True, "any_of": ["not found", "must be under"]},
     {"id": "10.13", "desc": "tasks=0",               "tool": "run_hydra", "args": {"target": "127.0.0.1", "service": "ssh", "userlist": "/tmp/raven-nest/test-users.txt", "passlist": "/tmp/raven-nest/test-passwords.txt", "tasks": 0},                                                                                    "any_of": ["hydra", "login", "password", "valid", "host", "0 valid"], "timeout": 120},
@@ -629,12 +637,12 @@ PHASE_6_INTEGRATION = [
 PHASE_7_VALIDATION = [
     {"id": "V.1",  "desc": "IPv4",               "tool": "ping_target",   "args": {"target": "192.168.1.1", "count": 1},        "any_of": ["ping", "icmp", "unreachable", "loss", "bytes"], "timeout": 30},
     {"id": "V.2",  "desc": "IPv6",               "tool": "ping_target",   "args": {"target": "::1", "count": 1},                "any_of": ["ping", "icmp", "bytes"]},
-    {"id": "V.3",  "desc": "CIDR v4",            "tool": "run_nmap",      "args": {"target": "127.0.0.0/30"},                      "any_of": ["nmap", "host", "scan", "error"], "timeout": 30},
-    {"id": "V.4",  "desc": "CIDR /32",           "tool": "run_nmap",      "args": {"target": "192.168.1.1/32"},                  "any_of": ["nmap", "host", "scan"], "timeout": 30},
+    {"id": "V.3",  "desc": "CIDR v4",            "tool": "run_nmap",      "args": {"target": "127.0.0.0/30"},                      "error": "either", "any_of": ["nmap", "host", "scan", "error"], "timeout": 30},
+    {"id": "V.4",  "desc": "CIDR /32",           "tool": "run_nmap",      "args": {"target": "192.168.1.1/32"},                  "error": "either", "any_of": ["nmap", "host", "scan"], "timeout": 30},
     {"id": "V.5",  "desc": "CIDR /33 (invalid)", "tool": "run_nmap",      "args": {"target": "192.168.1.0/33"},                  "error": True, "any_of": ["invalid", "cidr", "prefix"]},
-    {"id": "V.6",  "desc": "CIDR v6",            "tool": "run_nmap",      "args": {"target": "fe80::/10"},                       "any_of": ["nmap", "host", "scan", "error"], "timeout": 30},
+    {"id": "V.6",  "desc": "CIDR v6",            "tool": "run_nmap",      "args": {"target": "fe80::/10"},                       "error": "either", "any_of": ["nmap", "host", "scan", "error"], "timeout": 30},
     {"id": "V.7",  "desc": "CIDR v6 /129",       "tool": "run_nmap",      "args": {"target": "fe80::/129"},                      "error": True, "any_of": ["invalid", "cidr", "prefix"]},
-    {"id": "V.8",  "desc": "host:port",           "tool": "run_testssl",   "args": {"target": "example.com:443"},                 "any_of": ["ssl", "tls", "error", "connect", "testssl"], "timeout": 180},
+    {"id": "V.8",  "desc": "host:port",           "tool": "run_testssl",   "args": {"target": "example.com:443"},                 "error": "either", "any_of": ["ssl", "tls", "error", "connect", "testssl"], "timeout": 180},
     {"id": "V.9",  "desc": "host:port invalid",   "tool": "run_testssl",   "args": {"target": "example.com:99999"},               "error": True, "any_of": ["invalid", "port", "range"]},
     {"id": "V.10", "desc": "host:port empty host", "tool": "run_testssl",  "args": {"target": ":443"},                            "error": True, "any_of": ["invalid", "empty", "target"]},
     {"id": "V.11", "desc": "URL with query &",    "tool": "run_sqlmap",    "args": {"url": "http://localhost/page?a=1&b=2"},       "any_of": ["sqlmap", "parameter", "not appear", "injectable", "tested", "404", "page not found", "critical"], "timeout": 60},
@@ -671,12 +679,19 @@ PHASE_7_TRUNCATION = [
 ]
 
 
+def refusals(*phases):
+    """The tests the server refuses before it starts a tool. They are fast and
+    need no lab target, so the quick tier runs them from every phase."""
+    return [t for p in phases for t in p if t.get("error") is True]
+
+
 # ═══════════════════════════════════════════════════════════════════
 # MAIN
 # ═══════════════════════════════════════════════════════════════════
 def main():
     phases_requested = set(sys.argv[1:]) if len(sys.argv) > 1 else {"all"}
     do_all = "all" in phases_requested
+    quick = "quick" in phases_requested
 
     print(f"{B}{C}Raven-Nest-MCP Test Harness{Z}")
     print(f"Server: {SERVER}")
@@ -688,7 +703,31 @@ def main():
     runner = Runner(client)
     print(f"{G}OK{Z}\n")
 
+    def findings_phases():
+        # Clean stale findings from disk, then restart the server so it
+        # reloads an empty store.
+        import glob as globmod
+        findings_dir = os.environ.get("RAVEN_FINDINGS_DIR") or os.path.join(OUTPUT_DIR, "findings")
+        for f in globmod.glob(os.path.join(findings_dir, "*.json")):
+            os.remove(f)
+        runner.client.close()
+        time.sleep(1)
+        runner.client = MCPClient(max_retries=3)
+        runner.phase("Phase 6: Findings Lifecycle", PHASE_6_FINDINGS)
+        runner.phase("Phase 6: Integration Lifecycle", PHASE_6_INTEGRATION)
+
     try:
+        if quick:
+            runner.phase("Quick: Connectivity (ping_target)", PHASE_0)
+            runner.phase("Quick: Refused before launch", refusals(
+                PHASE_1_NMAP, PHASE_1_WHATWEB, PHASE_1_MASSCAN, PHASE_1_TESTSSL,
+                PHASE_2_NUCLEI, PHASE_2_NIKTO, PHASE_2_FEROX, PHASE_2_FFUF,
+                PHASE_3_SQLMAP, PHASE_3_HYDRA, PHASE_4_HTTP, PHASE_5_SCANS,
+                PHASE_7_VALIDATION))
+            runner.phase("Quick: Lenient Deser", PHASE_7_LENIENT)
+            runner.phase("Quick: deny_unknown_fields", PHASE_7_DENY_UNKNOWN)
+            findings_phases()
+
         if do_all or "phase0" in phases_requested:
             runner.phase("Phase 0: Connectivity (ping_target)", PHASE_0)
 
@@ -719,18 +758,7 @@ def main():
             runner.phase("Phase 5: Scan Lifecycle", PHASE_5_SCANS)
 
         if do_all or "phase6" in phases_requested:
-            # Clean stale findings from disk before testing
-            import glob as globmod
-            findings_dir = os.environ.get("RAVEN_FINDINGS_DIR") or os.path.join(OUTPUT_DIR, "findings")
-            for f in globmod.glob(os.path.join(findings_dir, "*.json")):
-                os.remove(f)
-            # Restart server to reload empty store
-            client.close()
-            time.sleep(1)
-            client = MCPClient(max_retries=3)
-            runner.client = client
-            runner.phase("Phase 6: Findings Lifecycle", PHASE_6_FINDINGS)
-            runner.phase("Phase 6: Integration Lifecycle", PHASE_6_INTEGRATION)
+            findings_phases()
 
         if do_all or "phase7" in phases_requested:
             runner.phase("Phase 7: Target Validation", PHASE_7_VALIDATION)
@@ -739,7 +767,7 @@ def main():
             runner.phase("Phase 7: Output Truncation", PHASE_7_TRUNCATION)
 
     finally:
-        client.close()
+        runner.client.close()
 
     runner.summary()
     return 0 if runner.counts["FAIL"] == 0 else 1

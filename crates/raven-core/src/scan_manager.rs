@@ -493,6 +493,17 @@ impl ScanManager {
             .await;
 
             let (status, output) = match result {
+                // The tool never ran its scan, so there is no result to keep.
+                Ok(r) if r.failed_without_output() => {
+                    let mut reason = format!(
+                        "{tool_owned} failed (exit {:?}) with no output",
+                        r.exit_code
+                    );
+                    if let Some(excerpt) = r.stderr_excerpt() {
+                        reason.push_str(&format!(": {excerpt}"));
+                    }
+                    (ScanStatus::Failed(reason), None)
+                }
                 Ok(r) => {
                     let output_str = if r.success {
                         r.stdout

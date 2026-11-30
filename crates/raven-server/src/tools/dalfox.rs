@@ -5,7 +5,7 @@
 //! require a [`ProgressTicker`](crate::progress::ProgressTicker).
 
 use raven_core::{config::RavenConfig, executor, safety};
-use rmcp::model::{CallToolResult, ContentBlock};
+use rmcp::model::CallToolResult;
 use rmcp::schemars;
 
 /// MCP request schema for `run_dalfox`.
@@ -62,9 +62,8 @@ pub async fn run(
     } else {
         Vec::new()
     };
-    let output = super::format_output("dalfox", &result, |s| parse_dalfox_json(s, result_limit));
     Ok((
-        CallToolResult::success(vec![ContentBlock::text(output)]),
+        super::format_output("dalfox", &result, |s| parse_dalfox_json(s, result_limit)),
         findings,
     ))
 }

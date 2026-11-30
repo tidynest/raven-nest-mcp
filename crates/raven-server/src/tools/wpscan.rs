@@ -24,6 +24,9 @@ pub struct WpscanRequest {
     pub cookie: Option<String>,
 }
 
+/// `enumerate` presets and the wpscan `--enumerate` value each one sends.
+const ENUMERATE: &[(&str, &str)] = &[("quick", "vp,vt,u"), ("thorough", "vp,vt,u,ap,at,cb,dbe")];
+
 /// Execute a wpscan scan with optional enumeration preset and API token.
 pub async fn run(
     config: &RavenConfig,
@@ -41,10 +44,7 @@ pub async fn run(
         req.target.clone(),
     );
 
-    let enum_value = match req.enumerate.as_deref() {
-        Some("thorough") => "vp,vt,u,ap,at,cb,dbe",
-        _ => "vp,vt,u", // quick (default)
-    };
+    let enum_value = super::preset("enumerate", req.enumerate.as_deref(), "quick", ENUMERATE)?;
 
     let mut args = vec![
         "--url".to_string(),

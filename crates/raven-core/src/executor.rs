@@ -150,6 +150,40 @@ pub struct CommandResult {
     pub warning: Option<String>,
 }
 
+/// How much of stderr [`CommandResult::stderr_excerpt`] keeps.
+const STDERR_EXCERPT_LINES: usize = 5;
+const STDERR_EXCERPT_CHARS: usize = 600;
+
+impl CommandResult {
+    /// True when the tool exited non-zero and wrote next to nothing to stdout,
+    /// which means it never ran its scan (bad option, missing file, no raw
+    /// socket). A non-zero exit WITH output stays a result: gitleaks exits 1
+    /// when it finds a leak.
+    pub fn failed_without_output(&self) -> bool {
+        !self.success && self.quality == OutputQuality::Empty
+    }
+
+    /// The first non-empty lines of stderr, capped, or `None` when stderr is
+    /// blank. Used to say why a run produced nothing.
+    pub fn stderr_excerpt(&self) -> Option<String> {
+        let lines: Vec<&str> = self
+            .stderr
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .take(STDERR_EXCERPT_LINES)
+            .collect();
+        if lines.is_empty() {
+            return None;
+        }
+        let joined = lines.join("\n");
+        Some(match joined.char_indices().nth(STDERR_EXCERPT_CHARS) {
+            Some((cut, _)) => format!("{}…", &joined[..cut]),
+            None => joined,
+        })
+    }
+}
+
 /// Minimum stdout length (chars) below which output is flagged as [`OutputQuality::Empty`].
 const MIN_OUTPUT_LEN: usize = 50;
 
@@ -550,5 +584,45 @@ mod tests {
             envs.iter()
                 .any(|(k, v)| *k == "http_proxy" && *v == Some(std::ffi::OsStr::new(proxy)))
         );
+    }
+
+    fn result(success: bool, quality: super::OutputQuality, stderr: &str) -> super::CommandResult {
+        super::CommandResult {
+            exit_code: Some(if success { 0 } else { 1 }),
+            stdout: String::new(),
+            stderr: stderr.into(),
+            success,
+            quality,
+            warning: None,
+        }
+    }
+
+    #[test]
+    fn failed_without_output_needs_both_a_failure_and_no_output() {
+        use super::OutputQuality::{Complete, Empty};
+        assert!(result(false, Empty, "").failed_without_output());
+        // gitleaks exits 1 with a report: that is a result, not a failure.
+        assert!(!result(false, Complete, "").failed_without_output());
+        // Exit 0 with nothing found is a quality warning, not a failure.
+        assert!(!result(true, Empty, "").failed_without_output());
+    }
+
+    #[test]
+    fn stderr_excerpt_skips_blank_lines_and_caps_length() {
+        use super::OutputQuality::Empty;
+        assert_eq!(result(false, Empty, " \n\n").stderr_excerpt(), None);
+        assert_eq!(
+            result(false, Empty, "\nfirst\n\n second \n")
+                .stderr_excerpt()
+                .as_deref(),
+            Some("first\nsecond")
+        );
+        let many = (1..=9).map(|i| format!("line {i}\n")).collect::<String>();
+        let excerpt = result(false, Empty, &many).stderr_excerpt().unwrap();
+        assert_eq!(excerpt.lines().count(), super::STDERR_EXCERPT_LINES);
+        let long = "é".repeat(2 * super::STDERR_EXCERPT_CHARS);
+        let excerpt = result(false, Empty, &long).stderr_excerpt().unwrap();
+        assert_eq!(excerpt.chars().count(), super::STDERR_EXCERPT_CHARS + 1);
+        assert!(excerpt.ends_with('…'));
     }
 }

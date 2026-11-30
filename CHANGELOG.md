@@ -7,10 +7,48 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+Thanks to two new contributors, @deosiree and @mamoun123121314, for #42, #43
+and #44.
+
+**Behaviour changes to check before upgrading:** a tool run that never
+started its scan now comes back with `isError` set, and an unknown preset
+name is refused instead of running the default.
+
 ### Changed
+- A tool that exits non-zero with no output is reported as an error that
+  quotes the tool's stderr, instead of a success with a "minimal output"
+  warning. nmap is an error when its XML says `exit="error"`, with nmap's
+  own message, and its empty host list no longer reaches the target store or
+  the findings. A background scan that never started is `Failed` with the
+  reason. The context budget notice no longer hides an error. (#39)
+- Unknown preset names are refused with the list of allowed ones:
+  `scan_type` for nmap, dnsx, katana and httpx, whatweb `aggression`, nikto
+  `tuning` and wpscan `enumerate`. Before, they ran the default without a
+  word. (#36)
+- A missing wordlist error names the mount to add for the container image.
+  (#27)
 - `packaging/aur/PKGBUILD` targets 0.4.3.
+- The `launch_scan` schema text names all eight tools it accepts, not four,
+  and the server instructions list netexec, gitleaks and trufflehog in the
+  numbered workflow. Clients see both. (#42)
+- The three crates take `rust-version` from the workspace. (#42)
+- A `.dockerignore` keeps local tooling, notes, packaging and tests out of
+  the image build context. (#43)
+- The unused `serde_yaml` workspace dependency is gone.
+- The image builds katana v1.8.0 and dalfox v2.13.1, the versions 0.4.3
+  shipped, instead of whatever `@latest` gives on the day.
+- The release workflow stops when the tag disagrees with `Cargo.toml` or
+  `server.json`, and runs a pinned `mcp-publisher` checked by sha256. The
+  CI workflow builds with `--locked` and no longer listens for `master`.
 
 ### Fixed
+- Comments and descriptions that no longer matched the code. (#42)
+- `docs/METASPLOIT.md` said `lhost`, `lport` and `options` were left out of
+  the `msf_exploit` confirmation hash. They have been part of it since
+  0.2.7.
+- `tests/manual_test_harness.py` has a `quick` tier that needs no lab
+  target and takes about a minute, prints each test's duration, and expects
+  the new error results from #39 and #36.
 - `tests/manual_test_harness.py` no longer scans `10.0.0.0/8`. Test V.3 now
   uses `127.0.0.0/30`. The harness also runs the server on a copy of the
   config with the context budget off, creates the list files its hydra tests

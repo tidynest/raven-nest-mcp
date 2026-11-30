@@ -873,7 +873,7 @@ Output is parsed to extract
 The `severity` parameter accepts any case, such as `high`, `HIGH` or `High`,
 and is normalised internally.
 
-Invalid values are ***silently ignored***.
+Any other value is ***refused*** with the list of allowed levels.
 
 > **Non-TLS targets:**
 > If the target has no TLS service, testssl returns minimal output or a
@@ -1531,7 +1531,9 @@ When the server rejects a request, errors follow predictable formats:
 | Invalid CIDR | `invalid target: 192.168.1.0/33` |
 | Root required | `masscan requires root privileges - either run the server as root or add "masscan" to sudo_tools in config (or to raw_socket_tools if the binary has raw-socket file capabilities)` |
 | Timeout | `command timed out: nmap after 600s` |
-| Tool exit error | `nmap failed (exit exit status: 1): <stderr output>` |
+| Unknown preset | `unknown scan_type 'stealth' - use one of: quick, service, os, vuln` |
+| Tool ran no scan | A result with `isError: true`: `ffuf failed (exit Some(1)): <stderr output>` |
+| nmap error | A result with `isError: true`: `nmap could not run the scan: <nmap's errormsg>` |
 | FUZZ keyword missing | `URL must contain the FUZZ keyword (e.g. http://example.com/FUZZ)` |
 | Form params missing | `form_params is required for http-post-form/http-get-form` |
 | Invalid scan type | `invalid scan_type 'brute' - must be: standard, zone_transfer, srv` |
@@ -1830,6 +1832,9 @@ Rust unit and integration tests cover
 # Run all phases
 python3 -u tests/manual_test_harness.py all
 
+# Quick tier: about a minute, no lab target, no scans
+python3 -u tests/manual_test_harness.py quick
+
 # Run specific phases
 python3 -u tests/manual_test_harness.py phase0          # ping_target
 python3 -u tests/manual_test_harness.py phase1          # nmap, whatweb, masscan, testssl
@@ -1930,5 +1935,11 @@ The server appends warnings when output quality is suspect:
   like "429", "blocked", or "access denied". Consider reducing scan
   aggressiveness or adding delays.
 - **"exited with error (code N) and produced no output"**. The tool returned
-  a non-zero exit code with empty stdout. Check that the tool is installed
-  correctly and the target is reachable.
+  a non-zero exit code with empty stdout, so it never ran its scan. This
+  comes back as an ***error result*** (`isError: true`) with the first lines
+  of the tool's stderr, which usually name the cause: a bad option, a
+  missing file, a target that does not resolve. nmap is treated the same
+  way when its XML reports `exit="error"`.
+- **A "minimal output" warning followed by `stderr:`**. The tool exited 0
+  but printed nothing and complained on stderr. Some tools do this when
+  they reject an option.
