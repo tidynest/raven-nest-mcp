@@ -35,6 +35,11 @@ name is refused instead of running the default.
 - A `.dockerignore` keeps local tooling, notes, packaging and tests out of
   the image build context. (#43)
 - The unused `serde_yaml` workspace dependency is gone.
+- The image builds katana v1.8.0 and dalfox v2.13.1, the versions 0.4.3
+  shipped, instead of whatever `@latest` gives on the day.
+- The release workflow stops when the tag disagrees with `Cargo.toml` or
+  `server.json`, and runs a pinned `mcp-publisher` checked by sha256. The
+  CI workflow builds with `--locked` and no longer listens for `master`.
 
 ### Fixed
 - Comments and descriptions that no longer matched the code. (#42)
