@@ -51,8 +51,8 @@ Background scans take a parallel path: `launch_scan` hands the command to the
 
 | Datum | Authoritative owner | Notes |
 |-------|--------------------|-------|
-| **Configuration** (tool paths, caps, dirs, proxy, scope, netexec) | `RavenConfig::load_with_fallback()` - [config.rs:504](../crates/raven-core/src/config.rs#L504) | Resolution chain: `RAVEN_CONFIG` env → per-user and `/etc` config files → exe-relative `config/default.toml` → CWD fallback → built-in defaults. A file that exists but fails to load stops the server. Loaded once at startup into an `Arc<RavenConfig>`; every layer borrows it. |
-| **Engagement scope** (allowed/denied CIDRs + domains) | `SCOPE` OnceLock - [safety.rs:51](../crates/raven-core/src/safety.rs#L51) | Installed once via `init_scope` at [server.rs:104](../crates/raven-server/src/server.rs#L104) from `config.scope`. Enforced by `validate_target` ([safety.rs:68](../crates/raven-core/src/safety.rs#L68)) on every target-taking tool, including `http_request`. |
+| **Configuration** (tool paths, caps, dirs, proxy, scope, netexec) | `RavenConfig::load_with_fallback()` - [config.rs:518](../crates/raven-core/src/config.rs#L518) | Resolution chain: `RAVEN_CONFIG` env → per-user and `/etc` config files → exe-relative `config/default.toml` → CWD fallback → built-in defaults. A file that exists but fails to load stops the server. Loaded once at startup into an `Arc<RavenConfig>`; every layer borrows it. |
+| **Engagement scope** (allowed/denied CIDRs + domains) | `SCOPE` OnceLock - [safety.rs:52](../crates/raven-core/src/safety.rs#L52) | Installed once via `init_scope` at [server.rs:104](../crates/raven-server/src/server.rs#L104) from `config.scope`. Enforced by `validate_target` ([safety.rs:69](../crates/raven-core/src/safety.rs#L69)) on every target-taking tool, including `http_request`. |
 | **Execution concurrency** | `EXEC_SEM` OnceLock - [executor.rs](../crates/raven-core/src/executor.rs) | Sized from `max_concurrent_execs`. Foreground tools take a permit in `executor::run`; background scans use `run_unmetered` and are bounded separately by `max_concurrent_scans`. |
 | **Launch pacing** | `LAST_LAUNCH` + `PER_TARGET_LAUNCH` statics - [executor.rs](../crates/raven-core/src/executor.rs) | Global gap (`min_exec_gap_ms`) paces every launch; per-host gap (`per_target_min_gap_ms`) additionally spaces launches against the same host (URLs normalised to bare host) while independent hosts run in parallel. Reservation-based under a mutex, lock never held across `.await`; stale reservations pruned on insert. `http_request` shares the same state via `enforce_launch_pacing`. |
 | **Audit trail** (what ran, against what, when) | `{output_dir}/audit.log` - written by `audit::record` [audit.rs:121](../crates/raven-core/src/audit.rs#L121) | Append-only JSON lines, rotated when oversized. Emitted from inside `executor::run` ([executor.rs:261](../crates/raven-core/src/executor.rs#L261)) so every subprocess is logged regardless of caller; `http_request` records its own entry since it bypasses the executor. |
@@ -87,12 +87,13 @@ It has
 - no update check,
 - no client for any AI provider.
 
-**Its own outbound connections are these two:**
+**Its own outbound connections are these three:**
 
 | Connection | When | Source |
 |------------|------|--------|
 | HTTP requests to the URL you pass | each `http_request` call | [tools/http.rs](../crates/raven-server/src/tools/http.rs) |
 | RPC to your `msfrpcd` | only with `[metasploit] enabled = true` | [msf_client.rs](../crates/raven-core/src/msf_client.rs) |
+| DNS lookups of target hostnames through the system resolver | only with `[scope] enabled = true` and `resolve = true` | [safety.rs](../crates/raven-core/src/safety.rs) |
 
 **Everything else on the network comes from the wrapped tools**, which are
 the stock binaries. They talk to the target, as you would expect.

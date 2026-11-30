@@ -20,6 +20,12 @@ and #44.
 started its scan now comes back with `isError` set, and an unknown preset
 name is refused instead of running the default.
 
+### Added
+- `[scope] resolve = true` looks up each allowed hostname and refuses it
+  unless every address passes `denied_cidrs` and `allowed_cidrs`, so
+  `meta.example.com` pointing at `169.254.169.254` no longer gets through.
+  Off by default. A failed lookup refuses. (#31)
+
 ### Security
 - chrono is out of `Cargo.lock`, which clears RUSTSEC-2026-0543. The crates
   stopped using it in 0.4.2, but rmcp 3.11.0 still required it. rmcp 3.12.0
