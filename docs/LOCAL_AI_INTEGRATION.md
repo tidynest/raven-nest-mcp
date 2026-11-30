@@ -242,8 +242,8 @@ overflow***.
 
 On startup, the budget subtracts estimated overhead from `context_budget`:
 - tool schema descriptions, at ~350 chars x 46 tools = ~16,100 chars,
-- server instructions, at a fixed estimate of 500 chars (`INSTRUCTION_OVERHEAD` in
-  `budget.rs`; the real text is about 1,900),
+- server instructions, at their real length of about 1,900 chars, read from
+  the instructions text itself,
 - AI reasoning per turn, at ~1,500 chars x `expected_tool_calls`.
 
 The remainder is the **usable budget**. It is divided fairly among the

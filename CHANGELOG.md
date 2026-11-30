@@ -7,6 +7,18 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+### Fixed
+- The context budget counted the server instructions as 500 chars when they
+  are about 1,900. It now takes the length from the instructions text, so
+  compact mode starts a little earlier and keeps in step with later edits.
+
+### Documentation
+- `docs/LOCAL_AI_INTEGRATION.md`: one size for Qwen3 14B, the real server
+  instructions length, `num_gpu` instead of a non-existent Ollama variable,
+  Qwen3 14B named under interactive fabrication, and the `cookie` list matches
+  the tools that take it. `docs/USAGE.md` lists the gitleaks, trufflehog and
+  netexec parsers. (#37)
+
 ## [0.4.4] - 2026-12-04
 
 A scan that never started is reported as an error instead of a quiet
@@ -75,12 +87,6 @@ name is refused instead of running the default.
   need, accepts either outcome for tests that need raw sockets, and runs the
   HTTP phase before the fuzzers that can knock the lab target over. This
   finishes the first pass merged in #44.
-### Documentation
-- `docs/LOCAL_AI_INTEGRATION.md`: one size for Qwen3 14B, the real server
-  instructions length, `num_gpu` instead of a non-existent Ollama variable,
-  Qwen3 14B named under interactive fabrication, and the `cookie` list matches
-  the tools that take it. `docs/USAGE.md` lists the gitleaks, trufflehog and
-  netexec parsers. (#37)
 
 ## [0.4.3] - 2026-11-28
 

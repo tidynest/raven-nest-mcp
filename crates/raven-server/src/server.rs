@@ -1163,7 +1163,7 @@ impl ServerHandler for RavenServer {
 
 /// Instructions sent to the MCP client on connection, guiding tool usage order
 /// and parallelism strategy.
-const SERVER_INSTRUCTIONS: &str = "\
+pub(crate) const SERVER_INSTRUCTIONS: &str = "\
 Raven Nest - pentesting toolkit.
 
 ## Workflow
