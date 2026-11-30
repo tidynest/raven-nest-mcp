@@ -13,10 +13,13 @@ RUN cargo build --release --locked --bin raven-server
 
 # katana + dalfox are NOT in the Kali apt repo (verified against pkg.kali.org) -
 # build them in a throwaway Go stage so the toolchain stays out of the runtime image.
-# NOTE: @latest is non-reproducible; pin @vX.Y.Z if you need deterministic builds.
+# Pinned to the versions the 0.4.3 image shipped, so the parsers see the output
+# they were tested against. Bump on purpose and rerun the harness.
 FROM golang:1-bookworm AS gobuild
-RUN go install github.com/projectdiscovery/katana/cmd/katana@latest \
- && go install github.com/hahwul/dalfox/v2@latest
+ARG KATANA_VERSION=v1.8.0
+ARG DALFOX_VERSION=v2.13.1
+RUN go install github.com/projectdiscovery/katana/cmd/katana@${KATANA_VERSION} \
+ && go install github.com/hahwul/dalfox/v2@${DALFOX_VERSION}
 
 FROM kalilinux/kali-rolling AS runtime
 ENV DEBIAN_FRONTEND=noninteractive

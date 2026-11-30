@@ -19,8 +19,28 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # A tag that disagrees with Cargo.toml or server.json would ship a binary and
+  # an image whose reported version is wrong. Stop before anything is built.
+  verify:
+    name: Tag matches the versions in the repo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          set -euo pipefail
+          want="${GITHUB_REF_NAME#v}"
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          server=$(jq -r .version server.json)
+          for pair in "Cargo.toml:$cargo" "server.json:$server"; do
+            if [ "${pair#*:}" != "$want" ]; then
+              echo "::error::${pair%%:*} says ${pair#*:}, tag says $want"
+              exit 1
+            fi
+          done
+
   release:
     name: Build and publish release binary
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -58,6 +78,7 @@ jobs:
 
   image:
     name: Build and push GHCR image
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -90,18 +111,26 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }} # attach OCI labels (title/description/version/revision) to the package
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # No type=gha cache: one build per tag rarely hits it, and mode=max
+          # filled the Actions cache quota and evicted the CI Rust caches.
 
       # Runs after the image is pushed so the registry can verify the
       # io.modelcontextprotocol.server.name label on the GHCR manifest.
+      # The publisher runs holding an OIDC token that can publish, so it is a
+      # fixed version checked against its sha256. Bump both together; the hash
+      # is in registry_<version>_checksums.txt on that release.
       - name: Publish to MCP Registry
+        env:
+          PUBLISHER: v1.8.21
+          PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
           jq --arg v "$VERSION" \
             '.version=$v | .packages[0].identifier="ghcr.io/tidynest/raven-nest-mcp:"+$v' \
             server.json > server.tmp && mv server.tmp server.json
-          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
+          curl -fsSLo publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/${PUBLISHER}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${PUBLISHER_SHA256}  publisher.tar.gz" | sha256sum -c -
+          tar xzf publisher.tar.gz mcp-publisher
           ./mcp-publisher login github-oidc
           ./mcp-publisher publish
