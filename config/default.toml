@@ -61,9 +61,10 @@ sudo_tools = ["masscan", "nmap"]
 # denied_domains = []
 # allow_localhost = true
 # resolve = true makes the server look up each allowed hostname and refuse it
-# unless every address passes allowed_cidrs and denied_cidrs too. Needs at least
-# one allowed_cidrs entry. The tool looks the name up again on its own, so a
-# record that changes in between is not caught. Default false.
+# if any address is in denied_cidrs, or outside allowed_cidrs when that list is
+# set. With no allowed_cidrs only the deny list applies. The tool looks the name
+# up again on its own, so a record that changes in between is not caught.
+# Default false.
 # resolve = false
 
 [execution]

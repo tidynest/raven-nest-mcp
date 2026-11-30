@@ -270,16 +270,19 @@ With `resolve = true`, a hostname target goes through these steps:
    `/etc/hosts` and asks your configured DNS servers. The lookup has a
    3 second limit.
 3. **Every address must pass the CIDR rules**. An address in `denied_cidrs`
-   refuses the target, and so does an address that no `allowed_cidrs` entry
-   contains. ***One bad address is enough***. An IPv4-mapped IPv6 address is
+   refuses the target. When `allowed_cidrs` is set, so does an address that
+   no entry contains; when it is empty, only the deny list applies.
+   ***One bad address is enough***. An IPv4-mapped IPv6 address is
    checked as the IPv4 address inside it.
 4. **No answer means no**. A failed lookup, a timeout or an empty answer
    refuses the target.
 
 Also with `resolve = true`:
 
-- **The server refuses to start** when `allowed_cidrs` is empty, because
-  every hostname would be refused.
+- **A scope defined by name alone works too**. With `allowed_domains` and
+  `denied_cidrs` but no `allowed_cidrs`, resolved addresses only have to stay
+  out of the denied ranges. IP literal targets still need an `allowed_cidrs`
+  entry, as before.
 - **IP and CIDR targets are not looked up**. They go through the CIDR rules
   as before.
 - **For a URL or `host:port`**, only the host part is resolved.

@@ -7,6 +7,13 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+### Added
+- `[scope] resolve = true` looks up each allowed hostname and refuses it
+  if any address is in `denied_cidrs`, or outside `allowed_cidrs` when that
+  list is set, so `meta.example.com` pointing at `169.254.169.254` no longer
+  gets through.
+  Off by default. A failed lookup refuses. (#31)
+
 ## [0.4.4] - 2026-12-04
 
 A scan that never started is reported as an error instead of a quiet
@@ -19,12 +26,6 @@ and #44.
 **Behaviour changes to check before upgrading:** a tool run that never
 started its scan now comes back with `isError` set, and an unknown preset
 name is refused instead of running the default.
-
-### Added
-- `[scope] resolve = true` looks up each allowed hostname and refuses it
-  unless every address passes `denied_cidrs` and `allowed_cidrs`, so
-  `meta.example.com` pointing at `169.254.169.254` no longer gets through.
-  Off by default. A failed lookup refuses. (#31)
 
 ### Security
 - chrono is out of `Cargo.lock`, which clears RUSTSEC-2026-0543. The crates

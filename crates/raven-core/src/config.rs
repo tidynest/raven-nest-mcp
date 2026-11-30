@@ -342,15 +342,6 @@ impl ScopeConfig {
                 ));
             }
         }
-        // With resolve on, a name passes only if its addresses sit inside
-        // allowed_cidrs, so an empty list would refuse every hostname.
-        if self.enabled && self.resolve && self.allowed_cidrs.is_empty() {
-            return Err(
-                "scope: resolve = true needs at least one allowed_cidrs entry, \
-                        every resolved address must fall inside one"
-                    .into(),
-            );
-        }
         Ok(())
     }
 }
@@ -906,13 +897,12 @@ mod tests {
     }
 
     #[test]
-    fn scope_resolve_needs_allowed_cidrs() {
-        let mut scope: ScopeConfig =
+    fn scope_resolve_parses_and_defaults_off() {
+        let scope: ScopeConfig =
             toml::from_str("enabled = true\nresolve = true\nallowed_domains = [\"example.com\"]")
                 .unwrap();
         assert!(scope.resolve);
-        assert!(scope.validate().is_err());
-        scope.allowed_cidrs = vec!["192.0.2.0/24".into()];
+        // No allowed_cidrs is valid: resolved addresses then face only the deny list.
         assert!(scope.validate().is_ok());
         assert!(!ScopeConfig::default().resolve);
     }

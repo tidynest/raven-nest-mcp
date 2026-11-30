@@ -197,7 +197,7 @@ fn check_scope_with(
 
     // IP literal or CIDR target: match against the CIDR lists, never resolved.
     if let Some(net) = parse_net(&host) {
-        return net_in_scope(&net, scope).map_err(|why| out_of_scope(target, why));
+        return net_in_scope(&net, scope, false).map_err(|why| out_of_scope(target, why));
     }
 
     // Otherwise treat as a domain. The name rules run first, so a name that is
@@ -229,18 +229,22 @@ fn check_scope_with(
     if addrs.is_empty() {
         return Err(out_of_scope(target, "its name resolved to no address"));
     }
+    // A scope defined by name alone has no allowed ranges; its addresses then
+    // only have to stay clear of denied_cidrs.
+    let deny_only = scope.allowed_cidrs.is_empty();
     for ip in addrs {
         // An IPv4-mapped IPv6 answer is checked as the IPv4 address it carries.
         let ip = ip.to_canonical();
-        net_in_scope(&IpNet::from(ip), scope)
+        net_in_scope(&IpNet::from(ip), scope, deny_only)
             .map_err(|why| out_of_scope(target, &format!("it resolves to {ip}, which {why}")))?;
     }
     Ok(())
 }
 
 /// CIDR rules for one address or range: loopback passes when allowed, then a
-/// deny wins, then an allowed range must contain it. `Err` carries the reason.
-fn net_in_scope(net: &IpNet, scope: &ScopeConfig) -> Result<(), &'static str> {
+/// deny wins, then an allowed range must contain it unless `deny_only` is set.
+/// `Err` carries the reason.
+fn net_in_scope(net: &IpNet, scope: &ScopeConfig, deny_only: bool) -> Result<(), &'static str> {
     if scope.allow_localhost && net.network().is_loopback() {
         return Ok(());
     }
@@ -251,10 +255,11 @@ fn net_in_scope(net: &IpNet, scope: &ScopeConfig) -> Result<(), &'static str> {
     {
         return Err("matches a denied IP range");
     }
-    if scope
-        .allowed_cidrs
-        .iter()
-        .any(|a| parse_net(a).is_some_and(|a| a.contains(net)))
+    if deny_only
+        || scope
+            .allowed_cidrs
+            .iter()
+            .any(|a| parse_net(a).is_some_and(|a| a.contains(net)))
     {
         Ok(())
     } else {
@@ -581,6 +586,19 @@ mod tests {
         refused("api.example.com", &s, answers(&["10.1.2.3", "192.0.2.7"]));
         // Denied range inside an allowed one: deny wins.
         refused("api.example.com", &s, answers(&["10.6.6.5"]));
+    }
+
+    #[test]
+    fn resolve_without_allowed_ranges_checks_only_the_deny_list() {
+        // The issue's own config: names allowed, one address denied, no ranges.
+        let s = ScopeConfig {
+            allowed_cidrs: Vec::new(),
+            ..resolving()
+        };
+        assert!(check_scope_with("api.example.com", &s, answers(&["192.0.2.7"])).is_ok());
+        refused("meta.example.com", &s, answers(&["169.254.169.254"]));
+        // IP literals still need an allowed range, as before.
+        refused("192.0.2.7", &s, no_lookup);
     }
 
     #[test]
