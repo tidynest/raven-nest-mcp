@@ -31,6 +31,10 @@ name is refused instead of running the default.
 - The `launch_scan` schema text names all eight tools it accepts, not four,
   and the server instructions list netexec, gitleaks and trufflehog in the
   numbered workflow. Clients see both. (#42)
+- The server instructions' Tool Timing list covers every scanner and
+  Metasploit tool. run_gitleaks, run_trufflehog, run_netexec, msf_auxiliary,
+  msf_post and msf_sessions were missing, and a unit test now fails if a new
+  tool is left out.
 - The three crates take `rust-version` from the workspace. (#42)
 - A `.dockerignore` keeps local tooling, notes, packaging and tests out of
   the image build context. (#43)
