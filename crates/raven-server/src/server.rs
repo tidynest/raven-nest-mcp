@@ -1180,7 +1180,7 @@ Raven Nest - pentesting toolkit.
 ## Tool Timing
 - Fast (1-5s): ping_target, run_whatweb, http_request, run_ffuf, run_masscan, run_subfinder, run_httpx, run_dnsx, run_dalfox
 - Medium (5-30s): run_nmap (quick/service), run_wpscan, run_dnsrecon, msf_search, msf_module_info
-- Slow (30-300s): run_nmap (os/vuln), run_nuclei, run_nikto, run_testssl, run_feroxbuster, run_katana, run_sqlmap, run_hydra, run_enum4linux_ng, run_john, msf_exploit
+- Slow (30-300s): run_nmap (os/vuln), run_nuclei, run_nikto, run_testssl, run_feroxbuster, run_katana, run_sqlmap, run_hydra, run_enum4linux_ng, run_john, run_gitleaks, run_trufflehog, run_netexec, msf_exploit, msf_auxiliary, msf_post
 
 ## Context Budget
 Watch the [budget: ...] line in responses. When mode switches to compact/minimal, prioritize saving findings over running more scans.
