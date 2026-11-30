@@ -7,6 +7,12 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+### Security
+- Findings, target records, reports and engagement data are written with
+  mode `0600` in directories created `0700`, like scan files already were.
+  Before, `findings/` and `targets/` were `0755` and reports `0644`. The
+  server warns at startup when `output_dir` is open to group or other. (#35)
+
 ## [0.4.4] - 2026-12-04
 
 A scan that never started is reported as an error instead of a quiet

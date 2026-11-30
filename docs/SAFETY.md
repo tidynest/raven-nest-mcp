@@ -381,11 +381,15 @@ Everything the server keeps lives under `output_dir`:
 | `engagements/{name}/` | findings, targets and reports for a named engagement |
 
 **File modes:**
-- `output_dir` is created with mode `0700`,
-- scan files, the cookie file and the audit log are written with mode `0600`.
+- `output_dir`, `findings/`, `targets/`, `scans/` and `engagements/` with
+  each engagement's own directories are created with mode `0700`,
+- findings, target records, reports, scan files, the cookie file and the
+  audit log are written with mode `0600`. A file an older version left with a
+  looser mode is set back to `0600` when it is next written.
 
-The mode is set when the directory is created. ***An existing directory keeps
-whatever mode it had***.
+A directory's mode is set when it is created. ***An existing directory keeps
+whatever mode it had***. At startup the server logs a warning on stderr when
+group or other can access `output_dir`.
 
 **The default `output_dir` is `/tmp/raven-nest`**. `/tmp` is shared with every
 user on the machine and is usually cleared on reboot.
