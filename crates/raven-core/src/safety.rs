@@ -16,6 +16,7 @@ use crate::error::PentestError;
 use ipnet::{IpNet, Ipv4Net};
 use std::net::IpAddr;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 /// Reject if the tool isn't in the operator's allowlist.
 ///
@@ -164,57 +165,136 @@ fn validate_hostname(host: &str) -> Result<(), PentestError> {
     }
 }
 
+/// How long [`check_scope`] waits for a hostname to resolve when
+/// `scope.resolve` is on. A slower answer refuses the target.
+const RESOLVE_TIMEOUT: Duration = Duration::from_secs(3);
+
 /// Enforce the engagement scope on a syntactically valid target.
 ///
 /// Deny rules win over allow rules. Loopback targets bypass the lists when
 /// `allow_localhost` is set. Returns [`PentestError::OutOfScope`] with an
 /// explicit non-retryable message - local models otherwise loop, reformatting
 /// an out-of-scope target.
+///
+/// With `scope.resolve` on, a hostname that passed the domain rules is also
+/// resolved through the system resolver, and every address must pass the CIDR
+/// rules. The wrapped tool resolves the name again on its own, so a record that
+/// changes between the two lookups is not caught.
 pub fn check_scope(target: &str, scope: &ScopeConfig) -> Result<(), PentestError> {
+    check_scope_with(target, scope, system_resolve)
+}
+
+/// [`check_scope`] with the resolver passed in, so tests feed fixed addresses.
+fn check_scope_with(
+    target: &str,
+    scope: &ScopeConfig,
+    resolve: impl Fn(&str) -> Result<Vec<IpAddr>, String>,
+) -> Result<(), PentestError> {
     if !scope.enabled {
         return Ok(());
     }
     let host = scope_host(target);
 
-    if scope.allow_localhost && is_loopback_host(&host) {
+    // IP literal or CIDR target: match against the CIDR lists, never resolved.
+    if let Some(net) = parse_net(&host) {
+        return net_in_scope(&net, scope).map_err(|why| out_of_scope(target, why));
+    }
+
+    // Otherwise treat as a domain. The name rules run first, so a name that is
+    // already out of scope is never looked up.
+    let host = host.to_ascii_lowercase();
+    if !(scope.allow_localhost && is_localhost_name(&host)) {
+        if scope
+            .denied_domains
+            .iter()
+            .any(|d| domain_matches(&host, d))
+        {
+            return Err(out_of_scope(target, "matches a denied domain"));
+        }
+        if !scope
+            .allowed_domains
+            .iter()
+            .any(|d| domain_matches(&host, d))
+        {
+            return Err(out_of_scope(target, "not in the allowed domains"));
+        }
+    }
+    if !scope.resolve {
         return Ok(());
     }
 
-    // IP literal or CIDR target → match against the CIDR lists.
-    if let Some(net) = parse_net(&host) {
-        for denied in &scope.denied_cidrs {
-            if parse_net(denied).is_some_and(|d| nets_overlap(&d, &net)) {
-                return Err(out_of_scope(target, "matches a denied IP range"));
-            }
-        }
-        let allowed = scope
-            .allowed_cidrs
-            .iter()
-            .any(|a| parse_net(a).is_some_and(|an| an.contains(&net)));
-        return if allowed {
-            Ok(())
-        } else {
-            Err(out_of_scope(target, "no allowed IP range contains it"))
-        };
+    // Fail closed: without an answer no address could be checked.
+    let addrs = resolve(&host)
+        .map_err(|e| out_of_scope(target, &format!("its name did not resolve: {e}")))?;
+    if addrs.is_empty() {
+        return Err(out_of_scope(target, "its name resolved to no address"));
     }
+    for ip in addrs {
+        // An IPv4-mapped IPv6 answer is checked as the IPv4 address it carries.
+        let ip = ip.to_canonical();
+        net_in_scope(&IpNet::from(ip), scope)
+            .map_err(|why| out_of_scope(target, &format!("it resolves to {ip}, which {why}")))?;
+    }
+    Ok(())
+}
 
-    // Otherwise treat as a domain.
-    let host = host.to_ascii_lowercase();
-    if scope
-        .denied_domains
-        .iter()
-        .any(|d| domain_matches(&host, d))
-    {
-        return Err(out_of_scope(target, "matches a denied domain"));
+/// CIDR rules for one address or range: loopback passes when allowed, then a
+/// deny wins, then an allowed range must contain it. `Err` carries the reason.
+fn net_in_scope(net: &IpNet, scope: &ScopeConfig) -> Result<(), &'static str> {
+    if scope.allow_localhost && net.network().is_loopback() {
+        return Ok(());
     }
     if scope
-        .allowed_domains
+        .denied_cidrs
         .iter()
-        .any(|d| domain_matches(&host, d))
+        .any(|d| parse_net(d).is_some_and(|d| nets_overlap(&d, net)))
+    {
+        return Err("matches a denied IP range");
+    }
+    if scope
+        .allowed_cidrs
+        .iter()
+        .any(|a| parse_net(a).is_some_and(|a| a.contains(net)))
     {
         Ok(())
     } else {
-        Err(out_of_scope(target, "not in the allowed domains"))
+        Err("is not inside an allowed IP range")
+    }
+}
+
+/// Resolve `host` with the system resolver, giving up after [`RESOLVE_TIMEOUT`].
+///
+/// `getaddrinfo` blocks and has no timeout of its own, so it runs on a helper
+/// thread. A lookup that outlives the timeout finishes there and is discarded.
+/// Every caller is synchronous, including the reqwest redirect policy, so on a
+/// multi-thread tokio runtime the wait goes through `block_in_place` and the
+/// worker's other tasks move to another thread instead of stalling.
+fn system_resolve(host: &str) -> Result<Vec<IpAddr>, String> {
+    use std::net::ToSocketAddrs;
+    use tokio::runtime::{Handle, RuntimeFlavor};
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let name = host.to_string();
+    std::thread::Builder::new()
+        .name("scope-resolve".into())
+        .spawn(move || {
+            let addrs = (name.as_str(), 0)
+                .to_socket_addrs()
+                .map(|it| it.map(|sa| sa.ip()).collect());
+            let _ = tx.send(addrs);
+        })
+        .map_err(|e| e.to_string())?;
+
+    let wait = || rx.recv_timeout(RESOLVE_TIMEOUT);
+    let answer = match Handle::try_current() {
+        Ok(h) if h.runtime_flavor() == RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(wait)
+        }
+        _ => wait(),
+    };
+    match answer {
+        Ok(addrs) => addrs.map_err(|e| e.to_string()),
+        Err(_) => Err(format!("no answer within {}s", RESOLVE_TIMEOUT.as_secs())),
     }
 }
 
@@ -277,13 +357,9 @@ fn nets_overlap(a: &IpNet, b: &IpNet) -> bool {
     a.contains(&b.network()) || b.contains(&a.network())
 }
 
-/// True for `localhost`, `*.localhost`, and loopback IPs/CIDRs.
-fn is_loopback_host(host: &str) -> bool {
-    let lower = host.to_ascii_lowercase();
-    if lower == "localhost" || lower.ends_with(".localhost") {
-        return true;
-    }
-    parse_net(host).is_some_and(|n| n.network().is_loopback())
+/// True for `localhost` and `*.localhost`. Expects a lowercased host.
+fn is_localhost_name(host: &str) -> bool {
+    host == "localhost" || host.ends_with(".localhost")
 }
 
 /// Domain suffix match: `host == domain` or `host` ends with `.domain`
@@ -453,7 +529,138 @@ mod tests {
             denied_cidrs: vec!["10.6.6.0/24".into()],
             denied_domains: vec!["secret.example.com".into()],
             allow_localhost: true,
+            resolve: false,
         }
+    }
+
+    fn resolving() -> ScopeConfig {
+        ScopeConfig {
+            resolve: true,
+            denied_cidrs: vec!["10.6.6.0/24".into(), "169.254.169.254/32".into()],
+            ..scoped()
+        }
+    }
+
+    /// A resolver that answers every name with `addrs`.
+    fn answers(addrs: &[&str]) -> impl Fn(&str) -> Result<Vec<IpAddr>, String> {
+        let addrs: Vec<IpAddr> = addrs.iter().map(|a| a.parse().unwrap()).collect();
+        move |_| Ok(addrs.clone())
+    }
+
+    /// A resolver that fails the test if it is ever called.
+    fn no_lookup(host: &str) -> Result<Vec<IpAddr>, String> {
+        panic!("unexpected lookup of {host}")
+    }
+
+    fn refused(target: &str, s: &ScopeConfig, r: impl Fn(&str) -> Result<Vec<IpAddr>, String>) {
+        assert!(
+            matches!(
+                check_scope_with(target, s, r),
+                Err(PentestError::OutOfScope(_))
+            ),
+            "should be out of scope: {target}"
+        );
+    }
+
+    #[test]
+    fn resolve_refuses_allowed_name_pointing_at_denied_address() {
+        // The case from issue #31: the name matches, the address is denied.
+        let meta = answers(&["169.254.169.254"]);
+        assert!(check_scope_with("meta.example.com", &scoped(), &meta).is_ok());
+        refused("meta.example.com", &resolving(), &meta);
+        refused("http://meta.example.com/latest", &resolving(), &meta);
+    }
+
+    #[test]
+    fn resolve_requires_every_address_in_allowed_ranges() {
+        let s = resolving();
+        assert!(
+            check_scope_with("api.example.com", &s, answers(&["10.1.2.3", "10.9.9.9"])).is_ok()
+        );
+        // One address outside allowed_cidrs is enough to refuse.
+        refused("api.example.com", &s, answers(&["10.1.2.3", "192.0.2.7"]));
+        // Denied range inside an allowed one: deny wins.
+        refused("api.example.com", &s, answers(&["10.6.6.5"]));
+    }
+
+    #[test]
+    fn resolve_fails_closed() {
+        let s = resolving();
+        refused("api.example.com", &s, |_: &str| Err("NXDOMAIN".to_string()));
+        refused("api.example.com", &s, answers(&[]));
+    }
+
+    #[test]
+    fn resolve_skips_ip_literals_and_out_of_scope_names() {
+        let s = resolving();
+        assert!(check_scope_with("10.1.2.3", &s, no_lookup).is_ok());
+        assert!(check_scope_with("10.1.0.0/16", &s, no_lookup).is_ok());
+        assert!(check_scope_with("https://10.1.2.3:8443/x", &s, no_lookup).is_ok());
+        refused("169.254.169.254", &s, no_lookup);
+        // Name rules refuse before any lookup, so nothing leaks for these.
+        refused("evil.org", &s, no_lookup);
+        refused("secret.example.com", &s, no_lookup);
+    }
+
+    #[test]
+    fn resolve_looks_up_the_url_host_only() {
+        let r = |host: &str| {
+            assert_eq!(host, "api.example.com");
+            Ok(vec!["10.1.2.3".parse().unwrap()])
+        };
+        assert!(
+            check_scope_with("https://API.example.com:8443/login?a=1", &resolving(), r).is_ok()
+        );
+        assert!(check_scope_with("api.example.com:22", &resolving(), r).is_ok());
+    }
+
+    #[test]
+    fn resolve_checks_mapped_ipv6_as_ipv4() {
+        refused(
+            "api.example.com",
+            &resolving(),
+            answers(&["::ffff:169.254.169.254"]),
+        );
+        assert!(
+            check_scope_with(
+                "api.example.com",
+                &resolving(),
+                answers(&["::ffff:10.1.2.3"])
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn resolve_holds_localhost_names_to_loopback() {
+        let s = resolving();
+        assert!(check_scope_with("localhost", &s, answers(&["127.0.0.1", "::1"])).is_ok());
+        // A *.localhost name mapped elsewhere must pass the CIDR rules like any other.
+        refused("app.localhost", &s, answers(&["192.0.2.7"]));
+        // A normal allowed name that resolves to loopback rides on allow_localhost.
+        assert!(check_scope_with("dev.example.com", &s, answers(&["127.0.0.1"])).is_ok());
+        let strict = ScopeConfig {
+            allow_localhost: false,
+            ..resolving()
+        };
+        refused("dev.example.com", &strict, answers(&["127.0.0.1"]));
+    }
+
+    #[test]
+    fn system_resolve_answers_localhost_with_loopback() {
+        let addrs = system_resolve("localhost").expect("localhost resolves");
+        assert!(!addrs.is_empty());
+        assert!(addrs.iter().all(|a| a.is_loopback()));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn check_scope_resolves_inside_a_multi_thread_runtime() {
+        assert!(check_scope("localhost", &resolving()).is_ok());
+    }
+
+    #[tokio::test]
+    async fn check_scope_resolves_inside_a_current_thread_runtime() {
+        assert!(check_scope("localhost", &resolving()).is_ok());
     }
 
     #[test]

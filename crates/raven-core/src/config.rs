@@ -310,6 +310,10 @@ pub struct ScopeConfig {
     /// Always allow loopback targets (`localhost`, `127.0.0.0/8`, `::1`) regardless
     /// of the lists. Default true so local lab targets (Juice Shop, DVWA) keep working.
     pub allow_localhost: bool,
+    /// Resolve hostname targets and require every returned address to pass the
+    /// CIDR rules too, on top of the domain rules. Default false: engagements
+    /// that define scope by name keep working, and no lookup leaves the machine.
+    pub resolve: bool,
 }
 
 impl Default for ScopeConfig {
@@ -321,6 +325,7 @@ impl Default for ScopeConfig {
             denied_cidrs: Vec::new(),
             denied_domains: Vec::new(),
             allow_localhost: true,
+            resolve: false,
         }
     }
 }
@@ -336,6 +341,15 @@ impl ScopeConfig {
                     "scope: '{entry}' is not a valid CIDR or IP address"
                 ));
             }
+        }
+        // With resolve on, a name passes only if its addresses sit inside
+        // allowed_cidrs, so an empty list would refuse every hostname.
+        if self.enabled && self.resolve && self.allowed_cidrs.is_empty() {
+            return Err(
+                "scope: resolve = true needs at least one allowed_cidrs entry, \
+                        every resolved address must fall inside one"
+                    .into(),
+            );
         }
         Ok(())
     }
@@ -889,6 +903,18 @@ mod tests {
         assert!(cfg.validate().is_ok());
         cfg.safety.sqlmap_max_level = 99;
         assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn scope_resolve_needs_allowed_cidrs() {
+        let mut scope: ScopeConfig =
+            toml::from_str("enabled = true\nresolve = true\nallowed_domains = [\"example.com\"]")
+                .unwrap();
+        assert!(scope.resolve);
+        assert!(scope.validate().is_err());
+        scope.allowed_cidrs = vec!["192.0.2.0/24".into()];
+        assert!(scope.validate().is_ok());
+        assert!(!ScopeConfig::default().resolve);
     }
 
     #[test]
