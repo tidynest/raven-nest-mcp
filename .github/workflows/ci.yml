@@ -45,7 +45,9 @@ jobs:
       - run: cargo deny check
 
   msrv:
-    name: MSRV 1.93
+    # The "main" ruleset requires this check by name. Keep the version out of
+    # it, or an MSRV bump leaves every pull request waiting on a missing check.
+    name: MSRV
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
