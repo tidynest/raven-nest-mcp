@@ -1669,6 +1669,9 @@ Each parser has a result cap to prevent context overflow. See
 | dnsx | Line parser | Resolved records as `TYPE NAME VALUE`. Capped at 30. |
 | katana | Line parser | Crawled/deduplicated endpoints. Capped at 40. |
 | john | Line filter | Cracked `password (username)` pairs, session status. |
+| gitleaks | JSON parser | One line per secret: rule id, `file:line`, short commit in history mode, description. Secret values are never echoed. |
+| trufflehog | JSONL parser | One line per secret: detector, `file:line`, `[VERIFIED]` marker, plus a verified count. Secret values are never echoed. |
+| netexec | Line parser | Authentication verdict first (including `(Pwn3d!)`), then deduplicated per-host result lines with colour codes stripped. |
 
 ### HTTP Response Processing
 
