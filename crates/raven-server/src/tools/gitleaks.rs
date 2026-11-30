@@ -78,18 +78,18 @@ pub async fn run(
     // gitleaks exit codes: 0 = no leaks, 1 = leaks found (our success case),
     // anything else = a real error.
     let mut findings = Vec::new();
-    let output = match result.exit_code {
-        Some(0) => "No secrets detected.".to_string(),
+    let call_result = match result.exit_code {
+        Some(0) => CallToolResult::success(vec![ContentBlock::text("No secrets detected.")]),
         Some(1) => {
             findings = crate::tools::extract::extract_gitleaks(&result.stdout);
-            parse_gitleaks(&result.stdout).unwrap_or_else(|| result.stdout.clone())
+            let output = parse_gitleaks(&result.stdout).unwrap_or_else(|| result.stdout.clone());
+            CallToolResult::success(vec![ContentBlock::text(output)])
         }
-        _ => crate::error::format_result("gitleaks", &result),
+        _ => CallToolResult::error(vec![ContentBlock::text(crate::error::format_result(
+            "gitleaks", &result,
+        ))]),
     };
-    Ok((
-        CallToolResult::success(vec![ContentBlock::text(output)]),
-        findings,
-    ))
+    Ok((call_result, findings))
 }
 
 /// One entry from a gitleaks JSON report. Only the fields used in the summary

@@ -8,11 +8,7 @@
 //! `--quiet --sneaky` instead.
 
 use raven_core::{config::RavenConfig, executor, safety};
-use rmcp::{
-    Peer, RoleServer,
-    model::{CallToolResult, ContentBlock},
-    schemars,
-};
+use rmcp::{Peer, RoleServer, model::CallToolResult, schemars};
 
 /// MCP request schema for `run_testssl`.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -75,9 +71,8 @@ pub async fn run(
     } else {
         Vec::new()
     };
-    let output = super::format_output("testssl.sh", &result, parse_testssl_output);
     Ok((
-        CallToolResult::success(vec![ContentBlock::text(output)]),
+        super::format_output("testssl.sh", &result, parse_testssl_output),
         findings,
     ))
 }

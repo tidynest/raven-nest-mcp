@@ -186,7 +186,9 @@ impl RavenServer {
         &self,
         result: Result<CallToolResult, rmcp::ErrorData>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        if self.budget.is_exhausted() && result.is_ok() {
+        // An error result passes through: hiding why a tool failed behind the
+        // budget notice would tell the model the scan ran.
+        if self.budget.is_exhausted() && result.as_ref().is_ok_and(|r| r.is_error != Some(true)) {
             return Ok(CallToolResult::success(vec![ContentBlock::text(
                 "Context budget exhausted for scan tools - stop scanning. save_finding, generate_report, and the scan-status tools remain available.",
             )]));

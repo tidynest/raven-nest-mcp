@@ -8,7 +8,7 @@
 //! [`ProgressTicker`](crate::progress::ProgressTicker).
 
 use raven_core::{config::RavenConfig, executor};
-use rmcp::model::{CallToolResult, ContentBlock};
+use rmcp::model::CallToolResult;
 use rmcp::schemars;
 
 /// MCP request schema for `run_john`.
@@ -70,16 +70,7 @@ pub async fn run(
         .await
         .map_err(crate::error::to_mcp)?;
 
-    let output = if result.success {
-        let mut out = parse_john_output(&result.stdout).unwrap_or_else(|| result.stdout.clone());
-        if let Some(ref warning) = result.warning {
-            out.push_str(&format!("\n\n⚠ {warning}"));
-        }
-        out
-    } else {
-        crate::error::format_result("john", &result)
-    };
-    Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
+    Ok(super::format_output("john", &result, parse_john_output))
 }
 
 /// Parse John the Ripper output to extract cracked passwords.

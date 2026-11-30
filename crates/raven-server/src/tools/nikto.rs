@@ -8,7 +8,7 @@
 //! so the port argument is only added for bare hostnames.
 
 use raven_core::{config::RavenConfig, executor, safety};
-use rmcp::model::{CallToolResult, ContentBlock};
+use rmcp::model::CallToolResult;
 use rmcp::schemars;
 use rmcp::{Peer, RoleServer};
 
@@ -88,9 +88,8 @@ pub async fn run(
     } else {
         Vec::new()
     };
-    let output = super::format_output("nikto", &result, |s| parse_nikto_output(s, result_limit));
     Ok((
-        CallToolResult::success(vec![ContentBlock::text(output)]),
+        super::format_output("nikto", &result, |s| parse_nikto_output(s, result_limit)),
         findings,
     ))
 }

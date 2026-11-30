@@ -87,6 +87,15 @@ pub async fn run(
         .await
         .map_err(crate::error::to_mcp)?;
 
+    // A failed run must not reach the parsers: its XML still holds a summary
+    // ("1 up") that reads like a scan that found nothing.
+    if let Some(reason) = nmap_failure(&result) {
+        return Ok((
+            CallToolResult::error(vec![ContentBlock::text(reason)]),
+            Vec::new(),
+        ));
+    }
+
     // Try structured XML parsing; fall back to raw output on failure
     let mut findings = Vec::new();
     let structured = parse_nmap_xml(&result.stdout, result_limit);
@@ -115,6 +124,32 @@ pub async fn run(
     }
 
     Ok((call_result, findings))
+}
+
+/// Why an nmap run did not scan, or `None` if it did.
+///
+/// nmap reports its own fatal errors, such as a raw socket it may not open, in
+/// `<finished exit="error" errormsg="...">` with plenty of XML around it, so
+/// the generic empty-output check misses them. A non-zero exit fails too.
+fn nmap_failure(result: &executor::CommandResult) -> Option<String> {
+    let xml_error = parse_doc(&result.stdout).and_then(|doc| {
+        doc.descendants()
+            .find(|n| n.has_tag_name("finished") && n.attribute("exit") == Some("error"))
+            .map(|f| {
+                f.attribute("errormsg")
+                    .unwrap_or("no reason given")
+                    .to_string()
+            })
+    });
+    let mut msg = match (xml_error, result.success) {
+        (Some(reason), _) => format!("nmap could not run the scan: {reason}"),
+        (None, false) => format!("nmap failed (exit {:?})", result.exit_code),
+        (None, true) => return None,
+    };
+    if let Some(excerpt) = result.stderr_excerpt() {
+        msg.push_str(&format!("\nstderr: {excerpt}"));
+    }
+    Some(msg)
 }
 
 /// Compress multi-line script output to a single line with "+N more" suffix.
@@ -614,6 +649,29 @@ pub fn parse_nmap_xml(xml: &str, max_hosts: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::cmd_result;
+
+    #[test]
+    fn xml_exit_error_is_a_failure_that_quotes_nmap() {
+        let xml = r#"<?xml version="1.0"?><nmaprun><runstats><finished elapsed="0.01" exit="error" errormsg="Couldn't open a raw socket. Error: Operation not permitted (1)"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>"#;
+        let reason = nmap_failure(&cmd_result(0, xml, "")).expect("failure");
+        assert!(reason.contains("raw socket"), "{reason}");
+    }
+
+    #[test]
+    fn nonzero_exit_is_a_failure_with_stderr() {
+        let reason = nmap_failure(&cmd_result(1, "", "Failed to resolve \"nohost\".")).unwrap();
+        assert!(
+            reason.contains("exit Some(1)") && reason.contains("nohost"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn successful_xml_is_not_a_failure() {
+        let xml = r#"<?xml version="1.0"?><nmaprun><runstats><finished elapsed="0.02" exit="success"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>"#;
+        assert!(nmap_failure(&cmd_result(0, xml, "")).is_none());
+    }
 
     #[test]
     fn parse_valid_xml_extracts_host_and_ports() {

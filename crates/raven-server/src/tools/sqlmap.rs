@@ -8,11 +8,7 @@
 //! (`BEUSTQ` - Boolean, Error, Union, Stacked, Time-based, Query-based).
 
 use raven_core::{config::RavenConfig, executor, safety};
-use rmcp::{
-    Peer, RoleServer,
-    model::{CallToolResult, ContentBlock},
-    schemars,
-};
+use rmcp::{Peer, RoleServer, model::CallToolResult, schemars};
 
 /// MCP request schema for `run_sqlmap`.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -101,9 +97,8 @@ pub async fn run(
     } else {
         Vec::new()
     };
-    let output = super::format_output("sqlmap", &result, parse_sqlmap_output);
     Ok((
-        CallToolResult::success(vec![ContentBlock::text(output)]),
+        super::format_output("sqlmap", &result, parse_sqlmap_output),
         findings,
     ))
 }
