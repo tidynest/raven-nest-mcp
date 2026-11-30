@@ -233,10 +233,13 @@ fn check_scope_with(
     // only have to stay clear of denied_cidrs.
     let deny_only = scope.allowed_cidrs.is_empty();
     for ip in addrs {
-        // An IPv4-mapped IPv6 answer is checked as the IPv4 address it carries.
-        let ip = ip.to_canonical();
-        net_in_scope(&IpNet::from(ip), scope, deny_only)
-            .map_err(|why| out_of_scope(target, &format!("it resolves to {ip}, which {why}")))?;
+        let net = canonical_net(IpNet::from(ip));
+        net_in_scope(&net, scope, deny_only).map_err(|why| {
+            out_of_scope(
+                target,
+                &format!("it resolves to {}, which {why}", net.addr()),
+            )
+        })?;
     }
     Ok(())
 }
