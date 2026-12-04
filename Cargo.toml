@@ -41,6 +41,7 @@ tracing-subscriber = { version = "0.3.22", features = ["env-filter", "fmt"] }
 jiff = { version = "1.0.1", default-features = false, features = ["std", "serde", "tz-system", "tzdb-zoneinfo"] }
 url = "2.5.8"
 ipnet = "2.11.0"
+rustix = { version = "1.1.6", default-features = false, features = ["std", "pty", "process"] }
 uuid = { version = "1.21.0", features = ["v4", "serde"] }
 libc = "0.2.182"
 tempfile = "3.19.1"
