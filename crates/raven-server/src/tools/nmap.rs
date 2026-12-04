@@ -10,6 +10,7 @@
 //!
 //! The `os` scan type needs raw sockets, so it is refused before launch unless
 //! [`require_raw_sockets`](super::require_raw_sockets) finds a way to get them.
+//! When they come from a file capability, the scan also gets `--privileged`.
 
 use raven_core::{config::RavenConfig, executor, safety};
 use rmcp::{
@@ -62,12 +63,16 @@ pub async fn run(
         req.target.clone(),
     );
 
+    let mut args: Vec<String> = preset.iter().map(|a| a.to_string()).collect();
     // OS detection needs raw sockets.
     if scan_type == "os" {
         super::require_raw_sockets(config, "nmap", "scan_type 'os'")?;
+        // nmap looks at its user ID, not its capabilities, and refuses `-O`
+        // for anyone but root unless it is told the privilege is there.
+        if config.safety.uses_file_capability("nmap") {
+            args.push("--privileged".into());
+        }
     }
-
-    let mut args: Vec<String> = preset.iter().map(|a| a.to_string()).collect();
     // The quick scan sticks to the top 100 ports unless the caller named ports.
     if scan_type == "quick" && req.ports.is_none() {
         args.push("-F".into());
@@ -652,6 +657,44 @@ pub fn parse_nmap_xml(xml: &str, max_hosts: usize) -> Option<String> {
 mod tests {
     use super::*;
     use crate::tools::cmd_result;
+
+    /// The arguments an `os` scan passes, read back from coreutils `echo`
+    /// standing in for nmap.
+    async fn os_scan_args(dir: &std::path::Path, raw_socket_tools: &[&str]) -> String {
+        let mut config = RavenConfig::default();
+        config.execution.output_dir = dir.to_string_lossy().into_owned();
+        config
+            .safety
+            .tool_paths
+            .insert("nmap".into(), "echo".into());
+        config.safety.sudo_tools.clear();
+        config.safety.raw_socket_tools = raw_socket_tools.iter().map(|t| t.to_string()).collect();
+        let req = NmapRequest {
+            target: "127.0.0.1".into(),
+            ports: None,
+            scan_type: Some("os".into()),
+        };
+        match run(&config, req, None, None, 10, None).await {
+            Ok((result, _)) => result.content[0].as_text().unwrap().text.clone(),
+            Err(e) => e.message.into_owned(),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_os_scan_on_a_file_capability_tells_nmap_it_is_privileged() {
+        let dir = tempfile::tempdir().unwrap();
+        let args = os_scan_args(dir.path(), &["nmap"]).await;
+        assert!(args.contains("-O --privileged"), "{args}");
+    }
+
+    /// Root needs no flag. Anyone else is refused before launch, so the flag
+    /// never reaches an nmap that has no capability to back it.
+    #[tokio::test]
+    async fn an_os_scan_without_a_capability_gets_no_privileged_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let args = os_scan_args(dir.path(), &[]).await;
+        assert!(!args.contains("--privileged"), "{args}");
+    }
 
     #[test]
     fn xml_exit_error_is_a_failure_that_quotes_nmap() {

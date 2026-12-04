@@ -1,0 +1,22 @@
+# Arch Linux: put the group, mode and raw-socket capability back on nmap and
+# masscan after pacman installs or upgrades them. An upgrade replaces the
+# binaries and resets all three. See docs/USAGE.md, "Without sudo".
+#
+# Install:
+#   sudo install -Dm 0644 config/pacman-raven-nest-caps.hook \
+#       /etc/pacman.d/hooks/raven-nest-caps.hook
+#
+# chown clears file capabilities, so setcap runs last.
+
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = nmap
+Target = masscan
+
+[Action]
+Description = Restoring the ravenscan group and raw-socket capability on nmap and masscan...
+When = PostTransaction
+Depends = libcap
+Exec = /bin/sh -c 'for b in /usr/bin/nmap /usr/bin/masscan; do [ -e "$b" ] || continue; chown root:ravenscan "$b" && chmod 750 "$b" && setcap cap_net_raw+ep "$b"; done'

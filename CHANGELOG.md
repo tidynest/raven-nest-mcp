@@ -22,6 +22,14 @@ minor versions may carry feature additions and refinements).
 
 ### Changed
 - `packaging/aur/PKGBUILD` targets 0.4.4.
+- `run_nmap` with `scan_type: "os"` passes `--privileged` when nmap is in
+  `raw_socket_tools` and not in `sudo_tools`. nmap checks its user ID and
+  not its capabilities, so the scan used to need `NMAP_PRIVILEGED=1` in the
+  server's environment.
+- `docs/USAGE.md` describes running nmap and masscan on a file capability
+  limited to one group, with no sudo rule.
+  `config/pacman-raven-nest-caps.hook` keeps that set-up across package
+  upgrades on Arch Linux.
 
 ### Fixed
 - `ping_target` runs through the executor like every other tool, so it gets

@@ -410,10 +410,17 @@ impl SafetyConfig {
         self.sudo_tools.iter().any(|t| t == tool)
     }
 
+    /// Whether a tool gets its raw sockets from a file capability on its
+    /// binary: the operator listed it in `raw_socket_tools`, and it does not
+    /// go through `sudo`, which would make it root anyway.
+    pub fn uses_file_capability(&self, tool: &str) -> bool {
+        !self.needs_sudo(tool) && self.raw_socket_tools.iter().any(|t| t == tool)
+    }
+
     /// Whether a raw-socket tool can run without the server itself being root:
     /// it goes through `sudo`, or the operator listed it in `raw_socket_tools`.
     pub fn has_raw_socket_access(&self, tool: &str) -> bool {
-        self.needs_sudo(tool) || self.raw_socket_tools.iter().any(|t| t == tool)
+        self.needs_sudo(tool) || self.uses_file_capability(tool)
     }
 
     /// Effective HTTP response body cap: `context_budget / 6` when set, else 20,000.
@@ -791,6 +798,10 @@ mod tests {
         assert!(safety.has_raw_socket_access("nmap"));
         // Listing a tool here never routes it through sudo.
         assert!(!safety.needs_sudo("nmap"));
+        assert!(safety.uses_file_capability("nmap"));
+        // sudo wins: the tool runs as root and needs no capability.
+        safety.sudo_tools.push("nmap".into());
+        assert!(!safety.uses_file_capability("nmap"));
     }
 
     #[test]

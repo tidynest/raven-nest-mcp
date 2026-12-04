@@ -362,6 +362,10 @@ You can grant that per tool ***without running the whole server as root***:
 
 Details are in [USAGE.md](USAGE.md#sudo_tools---privilege-escalation).
 
+The same section describes ***a narrower route with no sudo rule***: a
+`NET_RAW` file capability on the two binaries, limited to one group, and
+`[safety] raw_socket_tools`.
+
 ## Metasploit
 
 The `msf_*` tools need an `msfrpcd` that you run yourself, on the host or in
