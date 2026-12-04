@@ -10,6 +10,7 @@
 //! Additionally, [`scans`] handles background scan launch/poll/cancel, and
 //! [`findings`] manages finding persistence and report generation.
 
+use raven_core::audit::{self, AuditEntry, Outcome};
 use raven_core::{config::RavenConfig, executor};
 use rmcp::model::{CallToolResult, ContentBlock};
 
@@ -125,6 +126,82 @@ pub(crate) fn format_output(
         crate::error::format_result(tool, result)
     };
     CallToolResult::success(vec![ContentBlock::text(text)])
+}
+
+/// Record a call that starts no subprocess, a Metasploit RPC action or a
+/// change to findings and reports, with how it ended.
+///
+/// A refusal is skipped: the dispatch hook in `server.rs` writes that one, so
+/// each call still leaves a single line. `args` go through the same redaction
+/// as subprocess arguments.
+pub(crate) fn audit_call<T>(
+    config: &RavenConfig,
+    tool: &str,
+    target: Option<&str>,
+    args: &[String],
+    job_id: Option<u64>,
+    result: &Result<T, rmcp::ErrorData>,
+) {
+    let (outcome, reason) = match result {
+        Ok(_) => (Outcome::Completed, None),
+        Err(e) if crate::error::is_refusal(e) => return,
+        Err(e) => (Outcome::Failed, Some(e.message.to_string())),
+    };
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    audit::record(
+        config,
+        &AuditEntry {
+            tool,
+            args: &args,
+            target,
+            outcome,
+            success: reason.is_none(),
+            reason,
+            job_id,
+            ..Default::default()
+        },
+    );
+}
+
+/// A Metasploit module call as audit arguments: the module path, then each
+/// option as `KEY=VALUE`, so a credential option is redacted like `pass=` in
+/// a subprocess argument.
+pub(crate) fn msf_args(
+    module: &str,
+    opts: &serde_json::Map<String, serde_json::Value>,
+) -> Vec<String> {
+    std::iter::once(module.to_string())
+        .chain(opts.iter().map(|(k, v)| match v.as_str() {
+            Some(s) => format!("{k}={s}"),
+            None => format!("{k}={v}"),
+        }))
+        .collect()
+}
+
+/// Record a Metasploit `module.execute` launch and return the job ID msfrpcd
+/// gave it, if any.
+pub(crate) fn audit_msf_launch(
+    config: &RavenConfig,
+    tool: &str,
+    target: Option<&str>,
+    module: &str,
+    opts: &serde_json::Map<String, serde_json::Value>,
+    launched: &Result<serde_json::Value, rmcp::ErrorData>,
+) -> Option<u64> {
+    let job_id = launched
+        .as_ref()
+        .ok()
+        .and_then(|r| r.get("job_id"))
+        .and_then(serde_json::Value::as_u64);
+    audit_call(
+        config,
+        tool,
+        target,
+        &msf_args(module, opts),
+        job_id,
+        launched,
+    );
+    job_id
 }
 
 /// First `n` characters of `s`, on a char boundary.
@@ -273,6 +350,16 @@ pub(crate) fn validate_port_spec(spec: &str) -> Result<(), rmcp::ErrorData> {
         ));
     }
     Ok(())
+}
+
+/// Every line of `{dir}/audit.log` parsed as JSON, for tests.
+#[cfg(test)]
+pub(crate) fn audit_lines(dir: &std::path::Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(dir.join("audit.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("audit line is JSON"))
+        .collect()
 }
 
 /// A [`executor::CommandResult`] for tests, with the quality the executor

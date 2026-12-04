@@ -221,12 +221,13 @@ pub async fn run(
         &raven_core::audit::AuditEntry {
             tool: "http_request",
             args: &[method.as_str(), req.url.as_str()],
+            target: parsed.host_str(),
             exit_code: Some(status.as_u16() as i32),
             success: status.is_success(),
             duration_ms: elapsed.as_millis(),
-            sudo: false,
             bytes_out: body_bytes.len(),
-            quality: "Complete",
+            quality: Some("Complete"),
+            ..Default::default()
         },
     );
 

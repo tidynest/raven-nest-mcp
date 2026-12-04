@@ -45,7 +45,9 @@ directly with no shell in between, and records what ran.
    ***killed if the call is cancelled***.
 6. **The server truncates the output**, parses it into a summary where a
    parser exists, strips ANSI codes, and ***fits it to the context budget***.
-7. **The executor** ***appends one line to the audit log***.
+7. **The executor** ***appends one line to the audit log***, however the run
+   ended. A call refused at any earlier step gets a line too, written where
+   the server routes the call.
 
 **Source:**
 - `crates/raven-core/src/executor.rs`,
@@ -300,8 +302,9 @@ Setup is in [METASPLOIT.md](METASPLOIT.md).
   catches the obvious accident. Anything with shell access can get around
   it, so ***treat a session as full access to the target***.
 
-Metasploit module runs are ***not written to the audit log today***. See the
-next section.
+Every Metasploit call is ***written to the audit log*** with its module,
+target and options, credentials redacted. See
+[Audit log](#audit-log).
 
 ## NetExec
 
@@ -323,41 +326,76 @@ logins can lock accounts***.
 
 ## Audit log
 
-The server appends one JSON line per run to `{output_dir}/audit.log`, mode
-`0600`:
+The server appends one JSON line per call to `{output_dir}/audit.log`, mode
+`0600`. A scan that ran, then a call that was refused:
 
 ```json
-{"ts":"2026-11-27T19:23:18.004512331+00:00","tool":"nmap","args":["-T4","-F","-oX","-","10.20.0.5"],"exit_code":0,"success":true,"duration_ms":4212,"sudo":false,"bytes_out":1893,"quality":"Complete"}
+{"args":["-T4","-F","-oX","-","10.20.0.5"],"bytes_out":1893,"duration_ms":4212,"exit_code":0,"job_id":null,"outcome":"completed","quality":"Complete","reason":null,"success":true,"sudo":false,"target":"10.20.0.5","tool":"nmap","ts":"2026-11-27T19:23:18.004512331+00:00"}
+{"args":[],"bytes_out":0,"duration_ms":0,"exit_code":null,"job_id":null,"outcome":"rejected","quality":null,"reason":"tool not allowed: masscan","success":false,"sudo":false,"target":"10.20.0.5","tool":"run_masscan","ts":"2026-11-27T19:24:02.118390514+00:00"}
 ```
+
+Every line has the same keys. A key that does not apply is `null`, `false`
+or `0`.
+
+**`outcome` says how the call ended:**
+
+| Value | Meaning |
+|---|---|
+| `completed` | The process ran and exited, whatever its exit code, or an RPC or findings call returned without error |
+| `timeout` | The process was killed at its timeout |
+| `spawn_failed` | The process could not be started, usually a missing binary |
+| `cancelled` | The call was dropped while the process ran, for example by `cancel_scan` |
+| `rejected` | The call was refused before anything ran. `reason` says why |
+| `failed` | A Metasploit RPC call or a findings write returned an error. `reason` says why |
 
 **Replaced with `<redacted>`:**
 - values that follow credential flags such as `--cookie`, `--password`, `-H`
   and `--api-token`,
-- any argument that contains `password=`, `token=`, `cookie:` and similar
-  markers.
+- any argument that contains `password=`, `token=`, `key=`, `cookie:`,
+  `cookie=` and similar markers. Metasploit options are written as
+  `KEY=VALUE`, so `SMBPass=...` or `API_KEY=...` is caught by the same rule,
+- a `target` or `reason` that contains one of those markers.
 
-The target is kept.
+The target is kept otherwise.
 
 **What is logged:**
 
-- **Every subprocess the executor ran to completion**, whether it succeeded
-  or failed, including background scans.
-- **Every `http_request` call**.
+- **Every subprocess the executor started**, including background scans and
+  `ping_target`, whether it completed, timed out, failed to start or was
+  cancelled.
+- **Every call refused before launch**, such as an out-of-scope target, a
+  target with a shell metacharacter, a tool missing from the allowlist,
+  Metasploit or NetExec while switched off, or arguments that do not parse.
+  These are written once, where the server routes the call, so `tool` is the
+  MCP tool name, such as `run_masscan`, not the binary.
+- **Every `http_request` that got a response**.
+- **Every Metasploit call**, with the module, the target and the options. An
+  `msf_exploit` or `msf_post` launch also carries the `job_id` msfrpcd gave
+  it. The line is written when the launch returns, so `completed` means
+  msfrpcd accepted the job, not that the exploit worked. `msf_sessions`
+  records the session ID and the command sent to it.
+- **Saving and deleting findings, and generating reports**, with the finding
+  ID or the report path. Finding descriptions and evidence are not copied
+  into the log.
 
-**What is not logged today:**
+**What is not logged:**
 
-- **Calls the server rejected before launch**, such as an out-of-scope target
-  or a tool missing from the allowlist. Those appear only in the server's
-  stderr log.
-- **Runs that hit the timeout** or failed to start.
-- **Anything done through Metasploit RPC**.
-- **Saving or deleting findings**, and generating reports.
+- **An `http_request` that failed before a response**, such as a refused
+  connection or a timeout.
+- **The first `msf_exploit` call** when confirmation is on. It returns the
+  plan and runs nothing.
+- **A call turned away for capacity**, such as a full background scan queue,
+  or a scan tool held back by the exhausted context budget.
+- **A call cancelled while it waited for its launch slot**, before a process
+  started.
 
 **Good to know:**
 
 - **The log is best effort**. A failed write is reported on stderr and does
   not fail the tool call.
 - **The file rotates at 16 MB** and keeps one older generation.
+- **Session commands are only redacted by the markers above**. A password
+  typed into an `msf_sessions` command without one of them is written as is.
 - **It is an ordinary file** owned by the user that runs the server, so
   ***that user can edit it***. If you need a tamper-evident record, ship it
   somewhere else.

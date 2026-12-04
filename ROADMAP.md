@@ -109,7 +109,7 @@ Ideas that may become relevant as the project matures.
   Multiple operators sharing a findings store. Move from file-per-finding to a shared database (SQLite or Postgres). Conflict resolution for concurrent edits.
   *Affected crates:* `raven-report` (storage backend)
 
-- [x] **Engagement timeline / audit log** - *partially shipped: append-only `{output_dir}/audit.log` records every tool invocation with redacted args + timestamp. Per-finding/report actions not yet logged.*
+- [x] **Engagement timeline / audit log** - *shipped: append-only `{output_dir}/audit.log` records every tool invocation with redacted args, timestamp and outcome, including refused calls, Metasploit calls, findings changes and reports.*
   Record every action: scans launched, findings saved, reports generated, with timestamps. Exportable for evidence of methodology in compliance audits.
   *Affected crates:* `raven-core` (new audit module)
 

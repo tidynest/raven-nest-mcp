@@ -1,5 +1,6 @@
 //! Metasploit module search - find exploits, auxiliaries, and post modules.
 
+use raven_core::config::RavenConfig;
 use raven_core::msf_client::MsfClient;
 use rmcp::{
     model::{CallToolResult, ContentBlock},
@@ -19,14 +20,16 @@ pub struct MsfSearchRequest {
 
 pub async fn run(
     client: &Arc<MsfClient>,
+    config: &RavenConfig,
     req: MsfSearchRequest,
 ) -> Result<CallToolResult, rmcp::ErrorData> {
     let limit = req.limit.unwrap_or(20);
     let result = client
         .search_modules(&req.query, limit)
         .await
-        .map_err(crate::error::to_mcp)?;
-    let output = parse_search_results(&result, limit);
+        .map_err(crate::error::to_mcp);
+    super::audit_call(config, "msf_search", None, &[req.query], None, &result);
+    let output = parse_search_results(&result?, limit);
     Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
 }
 

@@ -1,10 +1,16 @@
 //! Append-only audit trail of every tool invocation.
 //!
-//! Hooked into [`executor::run_inner`](crate::executor), this records which tool
-//! ran with which arguments and what the outcome was, to a `0600` JSON-lines
-//! file at `{output_dir}/audit.log`. The server performs intrusive, sometimes
-//! `sudo`-privileged actions on an operator's behalf; an immutable trail makes
-//! those actions accountable and reconstructable after the fact.
+//! Each line records which tool ran with which arguments against which target
+//! and how it ended, in a `0600` JSON-lines file at `{output_dir}/audit.log`.
+//! The server performs intrusive, sometimes `sudo`-privileged actions on an
+//! operator's behalf; the trail makes those actions accountable and
+//! reconstructable after the fact.
+//!
+//! Writers:
+//! - [`executor::run_inner`](crate::executor) for every subprocess, whether it
+//!   completed, timed out, failed to start or was cancelled,
+//! - `raven-server` for refused calls, `http_request`, Metasploit RPC actions
+//!   and changes to findings and reports.
 //!
 //! Best-effort by design: a write failure is logged via `tracing` and never
 //! fails the tool call. Credential-bearing arguments are redacted (see
@@ -52,6 +58,8 @@ const SECRET_SUBSTRINGS: &[&str] = &[
     "secret=",
     "authorization:",
     "cookie:",
+    "cookie=", // Metasploit `HttpCookie=...` style options
+    "key=",    // `API_KEY=`, `PRIVATE_KEY=`, `?apikey=`
 ];
 
 /// Rotate the log once it grows past this size (single generation kept as `.1`).
@@ -62,16 +70,50 @@ const AUDIT_MAX_BYTES: u64 = 16 * 1024 * 1024;
 /// long-lived handle is held.
 static AUDIT_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
+/// How a recorded call ended. Serialised in `snake_case` as `outcome`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// The tool ran and exited, whatever its exit code, or an RPC or store
+    /// call returned without error.
+    #[default]
+    Completed,
+    /// Killed when the timeout ran out.
+    Timeout,
+    /// The process could not be started.
+    SpawnFailed,
+    /// The call was dropped while the process ran: a cancelled scan, or a
+    /// client that cancelled the request.
+    Cancelled,
+    /// Refused before anything ran, such as an out-of-scope target or a tool
+    /// missing from the allowlist. `reason` says why.
+    Rejected,
+    /// A Metasploit RPC call or a findings write that returned an error.
+    Failed,
+}
+
 /// One audit record, serialised as a single JSON line.
+///
+/// Fields that do not apply to a record keep their default and are written as
+/// `null`, `false` or `0`, so every line has the same keys.
+#[derive(Debug, Default)]
 pub struct AuditEntry<'a> {
     pub tool: &'a str,
     pub args: &'a [&'a str],
+    /// Network target, when the call has one. Redacted like an argument.
+    pub target: Option<&'a str>,
+    pub outcome: Outcome,
+    /// Why the call was rejected or failed. Redacted like an argument.
+    pub reason: Option<String>,
+    /// Metasploit job ID, for module runs that return one.
+    pub job_id: Option<u64>,
     pub exit_code: Option<i32>,
     pub success: bool,
     pub duration_ms: u128,
     pub sudo: bool,
     pub bytes_out: usize,
-    pub quality: &'a str,
+    /// Output quality, for runs that produced output to assess.
+    pub quality: Option<&'a str>,
 }
 
 /// Redact secret-bearing arguments: the value after a [`SECRET_FLAGS`] flag, and
@@ -119,12 +161,21 @@ fn append_line(config: &RavenConfig, line: &str) -> std::io::Result<()> {
     writeln!(f, "{line}")
 }
 
+/// Redact one free-text value, a target or a reason, by the argument rules.
+fn redact_one(tool: &str, value: &str) -> String {
+    redact(tool, &[value]).swap_remove(0)
+}
+
 /// Record one tool invocation. Best-effort - never fails the caller.
 pub fn record(config: &RavenConfig, entry: &AuditEntry) {
     let line = serde_json::json!({
         "ts": crate::time::Timestamp::now().to_rfc3339(),
         "tool": entry.tool,
         "args": redact(entry.tool, entry.args),
+        "target": entry.target.map(|t| redact_one(entry.tool, t)),
+        "outcome": entry.outcome,
+        "reason": entry.reason.as_deref().map(|r| redact_one(entry.tool, r)),
+        "job_id": entry.job_id,
         "exit_code": entry.exit_code,
         "success": entry.success,
         "duration_ms": entry.duration_ms,
@@ -141,9 +192,75 @@ pub fn record(config: &RavenConfig, entry: &AuditEntry) {
     }
 }
 
+/// Every line of `{dir}/audit.log` parsed as JSON, for tests in this crate.
+#[cfg(test)]
+pub(crate) fn read_log(dir: &std::path::Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(dir.join("audit.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("audit line is JSON"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redacts_credential_options_written_as_key_value() {
+        let args = [
+            "exploit/multi/http/example",
+            "HttpCookie=session=abc",
+            "API_KEY=abc123",
+            "SMBPass=hunter2",
+            "RHOSTS=10.0.0.1",
+        ];
+        let red = redact("msf_exploit", &args);
+        assert_eq!(red[0], "exploit/multi/http/example");
+        assert_eq!(red[1..4], ["<redacted>", "<redacted>", "<redacted>"]);
+        assert_eq!(red[4], "RHOSTS=10.0.0.1");
+    }
+
+    #[test]
+    fn every_line_has_the_old_keys_and_the_new_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = RavenConfig::default();
+        config.execution.output_dir = dir.path().to_string_lossy().into_owned();
+        record(
+            &config,
+            &AuditEntry {
+                tool: "run_nmap",
+                target: Some("http://example.com/?token=abc"),
+                outcome: Outcome::Rejected,
+                reason: Some("target out of scope".into()),
+                ..Default::default()
+            },
+        );
+        let log = read_log(dir.path());
+        let entry = log[0].as_object().unwrap();
+        for key in [
+            "ts",
+            "tool",
+            "args",
+            "exit_code",
+            "success",
+            "duration_ms",
+            "sudo",
+            "bytes_out",
+            "quality",
+            "target",
+            "outcome",
+            "reason",
+            "job_id",
+        ] {
+            assert!(entry.contains_key(key), "missing {key}");
+        }
+        assert_eq!(entry["outcome"], "rejected");
+        assert_eq!(entry["reason"], "target out of scope");
+        // The target goes through the same redaction as an argument.
+        assert_eq!(entry["target"], "<redacted>");
+        assert_eq!(entry["quality"], serde_json::Value::Null);
+    }
 
     #[test]
     fn redacts_value_after_secret_flag() {
