@@ -50,6 +50,9 @@ minor versions may carry feature additions and refinements).
   dying, makes the kernel hang up the tool, the children it started and a
   root process behind `sudo`. Before, a cancelled call ran to its timeout
   and a `sudo` scan could not be stopped at all. (#26)
+- A server started with SIGHUP ignored, as under `nohup`, passed that on to
+  its tools, so the children of a cancelled scan kept running. Each tool now
+  starts with the default SIGHUP handling. (#26)
 - Tools in `sudo_tools` run through `sudo -n`, so a missing sudoers rule
   fails at once.
 - `ping_target` runs through the executor like every other tool, so it gets

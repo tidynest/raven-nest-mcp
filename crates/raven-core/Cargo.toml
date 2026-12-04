@@ -21,6 +21,7 @@ ipnet = { workspace = true }
 uuid = { workspace = true }
 jiff = { workspace = true }
 rustix = { workspace = true }
+libc = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

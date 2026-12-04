@@ -46,10 +46,16 @@ impl Leash {
             .custom_flags(rustix::fs::OFlags::NOCTTY.bits() as i32)
             .open(OsStr::from_bytes(name.as_bytes()))?;
         // SAFETY: the closure runs between fork and exec, where only
-        // async-signal-safe calls are allowed. It makes two system calls and
-        // allocates nothing.
+        // async-signal-safe calls are allowed. It makes three system calls
+        // and allocates nothing.
         unsafe {
             cmd.pre_exec(move || {
+                // An ignored signal stays ignored across exec. A server
+                // started under `nohup` ignores SIGHUP, and its tools would
+                // inherit that and outlive the hangup.
+                if libc::signal(libc::SIGHUP, libc::SIG_DFL) == libc::SIG_ERR {
+                    return Err(io::Error::last_os_error());
+                }
                 rustix::process::setsid()?;
                 rustix::process::ioctl_tiocsctty(&slave)?;
                 Ok(())

@@ -774,6 +774,16 @@ mod tests {
         assert!(dropped_run_stops_its_child(&audit_config(dir.path())).await);
     }
 
+    /// A server started under `nohup` ignores SIGHUP and hands that down.
+    #[tokio::test]
+    async fn a_dropped_run_stops_the_tree_under_an_ignored_hangup() {
+        // SAFETY: changes one signal disposition of the test process, which
+        // no test relies on.
+        unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
+        let dir = tempfile::tempdir().unwrap();
+        assert!(dropped_run_stops_its_child(&audit_config(dir.path())).await);
+    }
+
     /// Needs passwordless sudo, which CI runners have. Skipped elsewhere.
     #[tokio::test]
     async fn a_dropped_sudo_run_stops_the_root_child() {
