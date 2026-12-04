@@ -20,6 +20,9 @@ minor versions may carry feature additions and refinements).
   gets through.
   Off by default. A failed lookup refuses. (#31)
 
+### Changed
+- `packaging/aur/PKGBUILD` targets 0.4.4.
+
 ### Fixed
 - `ping_target` runs through the executor like every other tool, so it gets
   the launch cooldowns, the parallel-execution limit, proxy settings, the
