@@ -1167,9 +1167,10 @@ Module type is inferred from the path prefix.
 #### `msf_exploit`
 Execute an exploit module.
 
-When `require_confirmation` is enabled, which is the default, the ***first
-call shows a plan summary***. Calling again with identical parameters
-within two minutes executes the exploit.
+When `require_confirmation` is enabled, which is the default, the exploit
+needs approval first. A client that supports MCP elicitation is asked for a
+yes. Otherwise the ***first call shows a plan summary*** and calling again
+with identical parameters within two minutes executes the exploit.
 
 The tool polls for completion with exponential backoff and reports any new
 sessions.

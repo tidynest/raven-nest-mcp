@@ -19,6 +19,11 @@ minor versions may carry feature additions and refinements).
   list is set, so `meta.example.com` pointing at `169.254.169.254` no longer
   gets through.
   Off by default. A failed lookup refuses. (#31)
+- `msf_exploit` asks the operator for a yes through MCP elicitation when the
+  client announces that capability, and runs only on an explicit approval. A
+  no, a dismissed prompt, no answer within two minutes, or a client that
+  cannot be asked all run nothing. A client that does not announce
+  elicitation falls back to the two-call confirmation. (#32)
 
 ### Changed
 - A pending `msf_exploit` confirmation expires after two minutes. A matching

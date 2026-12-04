@@ -834,10 +834,12 @@ impl RavenServer {
     )]
     async fn msf_exploit(
         &self,
+        peer: Peer<RoleServer>,
         Parameters(req): Parameters<MsfExploitRequest>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
         self.wrap_result(
-            crate::tools::msf_exploit::run(self.require_msf()?, &self.config, req).await,
+            crate::tools::msf_exploit::run(self.require_msf()?, &self.config, req, Some(peer))
+                .await,
         )
     }
 
