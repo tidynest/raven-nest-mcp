@@ -379,7 +379,7 @@ The server exposes ***46 MCP tools***:
 | Container image | yes | x86_64 Linux image |
 | Prebuilt binary from [Releases](https://github.com/tidynest/raven-nest-mcp/releases) | no | x86_64 Linux |
 | `cargo build --release` | no | Linux, Rust 1.93 or newer |
-| Arch Linux PKGBUILD in `packaging/aur` | no | x86_64 Arch |
+| Arch Linux package from the [AUR](https://aur.archlinux.org/packages/raven-nest-mcp), `raven-nest-mcp` or `raven-nest-mcp-bin` | no | x86_64 Arch |
 
 Steps for each, and how the server finds its config, are in
 [docs/INSTALL.md](docs/INSTALL.md). The image is also listed on the

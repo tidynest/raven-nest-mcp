@@ -85,7 +85,8 @@ config/
   default.toml          commented reference config
   sudoers-raven-nest    sudoers drop-in for masscan and nmap
 docs/                   user documentation
-packaging/aur/          Arch Linux PKGBUILD
+packaging/aur/          Arch Linux PKGBUILD, builds from source
+packaging/aur-bin/      Arch Linux PKGBUILD, prebuilt binary
 tests/
   manual_test_harness.py   drives a built server over stdio
 ```
@@ -276,8 +277,8 @@ existing wrappers.
 - [ ] Any new cap, gate or third-party contact in
       [docs/SAFETY.md](docs/SAFETY.md) and
       [docs/DATA_FLOW.md](docs/DATA_FLOW.md).
-- [ ] The package in the `Dockerfile` and in `optdepends` in
-      `packaging/aur/PKGBUILD`.
+- [ ] The package in the `Dockerfile` and in `optdepends` in both
+      `packaging/aur/PKGBUILD` and `packaging/aur-bin/PKGBUILD`.
 - [ ] An entry under Unreleased in [CHANGELOG.md](CHANGELOG.md).
 
 ### Tests a wrapper needs

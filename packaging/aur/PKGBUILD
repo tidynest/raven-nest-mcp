@@ -1,7 +1,7 @@
 # Maintainer: Eric Jingryd <tidynest@proton.me>
 #
 # Source build of the Raven Nest MCP server. The server itself only needs glibc
-# and gcc-libs (TLS is rustls, compiled in); every scanner it drives is an *optional* runtime
+# and libgcc (TLS is rustls, compiled in); every scanner it drives is an *optional* runtime
 # dependency (see optdepends) - install only the ones you use. Many of those
 # live in the BlackArch or AUR repositories rather than the official ones.
 pkgname=raven-nest-mcp
@@ -11,7 +11,7 @@ pkgdesc="MCP server exposing 22 security tools + Metasploit behind a safety-hard
 arch=('x86_64')
 url="https://github.com/tidynest/raven-nest-mcp"
 license=('Apache-2.0')
-depends=('gcc-libs' 'glibc')
+depends=('glibc' 'libgcc')
 makedepends=('cargo')
 # makepkg's default `lto` adds -flto to CFLAGS, so the C half of aws-lc-sys
 # (rustls's crypto backend) is built as GCC bitcode that the Rust linker

@@ -7,8 +7,16 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+### Added
+- The server is on the AUR as `raven-nest-mcp`, built from source, and
+  `raven-nest-mcp-bin`, which unpacks the release binary. The recipe for the
+  second is new in `packaging/aur-bin`. `docs/INSTALL.md` says how to install
+  either.
+
 ### Changed
 - `packaging/aur/PKGBUILD` targets 0.5.0.
+- Both AUR recipes depend on `libgcc` in place of `gcc-libs`. Arch split
+  `gcc-libs` up and the server only links `libgcc_s`.
 
 ## [0.5.0] - 2026-12-04
 
