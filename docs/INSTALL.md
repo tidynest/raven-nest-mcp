@@ -172,8 +172,8 @@ scan.
 **In short:**
 - **After version 0.4.2**, `run_nmap` works as the default user with no extra
   flags, for every scan type, OS detection included.
-- **`run_masscan`** is no longer refused. It has not yet been seen to find a
-  port from inside the image. See below.
+- **`run_masscan`** is no longer refused. It finds ports on a target reached
+  through a gateway and none on the container's own network. See below.
 - **In version 0.4.2 and earlier**, no nmap scan works as the default user.
   Add `"-u", "0"` before the image name to run the container as root.
 
@@ -205,9 +205,13 @@ success with no hosts.
   `--router-mac` set to the target's hardware address found the port.
 - **What to do**. Use `run_nmap` for a target on the container's own
   network. `run_masscan` has no parameter for `--router-mac`.
-- **Not confirmed**. A target reached through the gateway, which is the
-  usual case for a real engagement, should work by the same reasoning. It
-  has not been tested from the image.
+- **A target reached through a gateway works**. Checked on 2026-12-04 with
+  the 0.4.4 image started with `--network host`, as the default user:
+  masscan found the open ports on `scanme.nmap.org`.
+- **Not confirmed**. The same scan on Docker's default bridge, where the
+  host forwards the container's packets. It should work by the same
+  reasoning. The test machine blocks outbound traffic from containers, so
+  it could not be run there.
 
 **Two container options that break it:**
 - **`--cap-drop=NET_RAW`**, or `--cap-drop=ALL`. nmap and masscan then
