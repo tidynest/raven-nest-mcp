@@ -13,6 +13,19 @@ minor versions may carry feature additions and refinements).
   Before, `findings/` and `targets/` were `0755` and reports `0644`. The
   server warns at startup when `output_dir` is open to group or other. (#35)
 
+### Fixed
+- `ping_target` runs through the executor like every other tool, so it gets
+  the launch cooldowns, the parallel-execution limit, proxy settings, the
+  quality check and a line in the audit log. It used to start `ping`
+  itself. (#25)
+- The audit log covers calls refused before launch, with the reason, runs
+  that timed out, failed to start or were cancelled, every Metasploit call
+  with its module, target, redacted options and job ID, and saving or
+  deleting findings and generating reports. Each line gains `outcome`,
+  `target`, `reason` and `job_id`, and `quality` is `null` when nothing
+  ran. Existing keys keep their names. Arguments containing `key=` or
+  `cookie=` are now redacted. (#24)
+
 ## [0.4.4] - 2026-12-04
 
 A scan that never started is reported as an error instead of a quiet

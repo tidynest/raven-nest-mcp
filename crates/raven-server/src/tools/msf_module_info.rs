@@ -1,5 +1,7 @@
 //! Metasploit module information - details, options, and compatible payloads.
 
+use raven_core::config::RavenConfig;
+use raven_core::error::PentestError;
 use raven_core::msf_client::MsfClient;
 use rmcp::{
     model::{CallToolResult, ContentBlock},
@@ -16,18 +18,27 @@ pub struct MsfModuleInfoRequest {
 
 pub async fn run(
     client: &Arc<MsfClient>,
+    config: &RavenConfig,
     req: MsfModuleInfoRequest,
 ) -> Result<CallToolResult, rmcp::ErrorData> {
     // Infer module type from path prefix
     let module_type = req.module.split('/').next().unwrap_or("exploit");
-    let info = client
-        .module_info(module_type, &req.module)
-        .await
-        .map_err(crate::error::to_mcp)?;
-    let options = client
-        .module_options(module_type, &req.module)
-        .await
-        .map_err(crate::error::to_mcp)?;
+    let fetched = async {
+        let info = client.module_info(module_type, &req.module).await?;
+        let options = client.module_options(module_type, &req.module).await?;
+        Ok::<_, PentestError>((info, options))
+    }
+    .await
+    .map_err(crate::error::to_mcp);
+    super::audit_call(
+        config,
+        "msf_module_info",
+        None,
+        std::slice::from_ref(&req.module),
+        None,
+        &fetched,
+    );
+    let (info, options) = fetched?;
 
     let mut output = parse_module_info(&info);
     output.push_str("\n\nRequired options:\n");
