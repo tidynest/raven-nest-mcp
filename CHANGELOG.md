@@ -7,6 +7,12 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-04
+
+A scan that never started is reported as an error instead of a quiet
+success, unknown preset names are refused, and chrono is out of the
+lockfile. Tool count unchanged at 46.
+
 Thanks to two new contributors, @deosiree and @mamoun123121314, for #42, #43
 and #44.
 
