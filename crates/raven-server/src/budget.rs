@@ -53,8 +53,10 @@ pub struct SessionBudget {
 
 /// Estimated chars per tool for JSON schema in MCP tool list.
 const SCHEMA_CHARS_PER_TOOL: usize = 350;
-/// Estimated chars for server instructions.
-const INSTRUCTION_OVERHEAD: usize = 500;
+/// Chars of server instructions, taken from the text itself so the budget
+/// follows every edit to it. The text is ASCII, so bytes equal chars.
+const INSTRUCTION_OVERHEAD: usize = crate::server::SERVER_INSTRUCTIONS.len();
+const _: () = assert!(crate::server::SERVER_INSTRUCTIONS.is_ascii());
 /// Estimated chars of AI reasoning per tool call turn.
 const REASONING_PER_TURN: usize = 1500;
 /// Minimum chars always available (enough for errors and budget status).

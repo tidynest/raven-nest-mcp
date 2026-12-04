@@ -32,6 +32,16 @@ minor versions may carry feature additions and refinements).
   `target`, `reason` and `job_id`, and `quality` is `null` when nothing
   ran. Existing keys keep their names. Arguments containing `key=` or
   `cookie=` are now redacted. (#24)
+- The context budget counted the server instructions as 500 chars when they
+  are about 1,900. It now takes the length from the instructions text, so
+  compact mode starts a little earlier and keeps in step with later edits.
+
+### Documentation
+- `docs/LOCAL_AI_INTEGRATION.md`: one size for Qwen3 14B, the real server
+  instructions length, `num_gpu` instead of a non-existent Ollama variable,
+  Qwen3 14B named under interactive fabrication, and the `cookie` list matches
+  the tools that take it. `docs/USAGE.md` lists the gitleaks, trufflehog and
+  netexec parsers. (#37)
 
 ## [0.4.4] - 2026-12-04
 

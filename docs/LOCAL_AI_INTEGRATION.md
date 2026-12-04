@@ -178,7 +178,7 @@ covers 21 models and 3570 test cases.
 |-------|------|-----------------|-----------------------|-------|
 | Qwen3 8B @64K (dense) | ~5 GB | Yes | 0.919 at Q4_K_M, 0.933 at F16 | **Daily driver.** Zero param hallucination, no interactive fabrication. 8/8 batch steps at 64K context. ~40 tok/s. |
 | Qwen3.5 9B @49K (dense) | ~6.6 GB | Yes (tight, 7.3/8.2 GB) | ~0.93 (own estimate) | **Best batch model.** 6+ granular findings, professional reports. Batch-only - fabricates in interactive mode. ~30 tok/s. |
-| Qwen3 14B (dense) | ~10 GB | No (CPU offload) | 0.971 at Q4_K_M | Tested. Correct tool selection in batch mode. Fabricates in interactive. ~8 tok/s with partial offload. |
+| Qwen3 14B (dense) | ~9 GB | No (CPU offload) | 0.971 at Q4_K_M | Tested. Correct tool selection in batch mode. Fabricates in interactive. ~8 tok/s with partial offload. |
 
 Qwen3.5 9B was released after the Docker study, so it has no published score
 there.
@@ -242,7 +242,8 @@ overflow***.
 
 On startup, the budget subtracts estimated overhead from `context_budget`:
 - tool schema descriptions, at ~350 chars x 46 tools = ~16,100 chars,
-- server instructions, at ~500 chars,
+- server instructions, at their real length of about 1,900 chars, read from
+  the instructions text itself,
 - AI reasoning per turn, at ~1,500 chars x `expected_tool_calls`.
 
 The remainder is the **usable budget**. It is divided fairly among the
@@ -448,7 +449,7 @@ It returns a severity breakdown summary and a file path instead of the full
 report content.
 
 **Server instructions:**
-They are trimmed to essentials, ~600 chars against ~1500.
+They are trimmed to essentials, about 1,900 chars.
 
 **Symptoms of exhaustion:**
 After receiving a large tool response, the model
@@ -482,10 +483,10 @@ After receiving a large tool response, the model
 - **When the model goes silent**, type `cc` to clear context and re-prompt
   for the remaining steps. Re-authenticate first.
 
-### Interactive Fabrication (Qwen3.5 Variants)
+### Interactive Fabrication (Qwen3.5 Variants and Qwen3 14B)
 
-All Qwen3.5 variants, both 9B dense and 35B-A3B MoE, ***fabricate tool
-outputs*** in interactive single-step mode.
+All Qwen3.5 variants, both 9B dense and 35B-A3B MoE, and Qwen3 14B
+***fabricate tool outputs*** in interactive single-step mode.
 
 This is a universal architecture issue. The model generates
 plausible-looking tool responses instead of actually calling tools.
@@ -571,7 +572,8 @@ Step 2: Use raven.run_sqlmap with url "http://localhost/page.php?id=1"
 The `http_request` response ***always includes a `--- Session Cookies ---`
 section*** showing the cookies stored in the jar for that URL.
 
-All web scanning tools accept a `cookie` parameter to pass these explicitly.
+These tools accept a `cookie` parameter to pass them explicitly: sqlmap,
+nuclei, nikto, feroxbuster, ffuf, whatweb, wpscan and dalfox.
 
 ## Prompting Strategies
 
@@ -642,7 +644,8 @@ Key tool parameters:
 - msf_search: query
 - msf_exploit: module, options
 
-All scanning tools accept a "cookie" parameter - pass session cookies
+run_sqlmap, run_nuclei, run_nikto, run_feroxbuster, run_ffuf, run_whatweb,
+run_wpscan and run_dalfox accept a "cookie" parameter - pass session cookies
 explicitly after authenticating with http_request.
 
 Keep responses concise. Do not repeat raw tool output - summarise key
@@ -773,13 +776,17 @@ Results from 3x identical runs per configuration:
 ### Scaling to Larger Models
 
 All Ollama models support layer splitting between GPU, which uses VRAM, and
-CPU, which uses RAM, via `OLLAMA_NUM_GPU_LAYERS`.
+CPU, which uses RAM, via the `num_gpu` option, the number of layers offloaded
+to the GPU. Set it with `PARAMETER num_gpu` in a Modelfile, or as `num_gpu`
+in the `options` of an API request.
 
 This lets you ***run models larger than your VRAM***:
 
 ```bash
 # Run 32B model: 20 layers on GPU, rest on CPU
-OLLAMA_NUM_GPU_LAYERS=20 ollama run qwen3-coder:32b
+printf 'FROM qwen3-coder:32b\nPARAMETER num_gpu 20\n' > Modelfile
+ollama create qwen3-coder-32b-gpu20 -f Modelfile
+ollama run qwen3-coder-32b-gpu20
 ```
 
 Upgrade path for 8 GB VRAM + 32 GB RAM:
@@ -797,7 +804,7 @@ Upgrade path for 8 GB VRAM + 32 GB RAM:
 | Model | VRAM | Disk | Inference Speed |
 |-------|------|------|----------------|
 | Qwen3 8B (dense) | ~5 GB | ~5 GB | ~40 tok/s (tested, recommended) |
-| Qwen3 14B (dense) | ~10 GB | ~10 GB | ~8 tok/s with partial offload |
+| Qwen3 14B (dense) | ~10 GB | ~9 GB | ~8 tok/s with partial offload |
 | Qwen 3.5 35B-A3B (Q4) | ~22 GB | ~23 GB | Moderate (MoE, only 3B active) |
 | Qwen3-Coder 32B | ~20 GB | ~20 GB | ~3-5 tok/s with layer splitting |
 
