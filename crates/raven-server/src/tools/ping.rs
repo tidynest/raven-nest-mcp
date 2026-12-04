@@ -1,19 +1,12 @@
 //! ICMP ping handler - verifies target connectivity and measures latency.
 //!
-//! This is typically the first tool invoked in a pentest session. Unlike other
-//! tools, ping bypasses [`executor::run`](raven_core::executor::run) and
-//! spawns the process directly, since it only needs basic timeout containment
-//! and output truncation (no quality assessment or proxy injection needed).
-//!
-//! Safety layers: allowlist check → target validation → argument clamping →
-//! timeout containment → output truncation.
+//! This is typically the first tool invoked in a pentest session. Like every
+//! other wrapped tool it runs through [`executor::run`](raven_core::executor::run),
+//! so it gets the allowlist check, launch cooldowns, the parallel-execution
+//! limit, the timeout, output truncation and an audit log line.
 
 use raven_core::{config::RavenConfig, safety};
-use rmcp::{
-    model::{CallToolResult, ContentBlock},
-    schemars,
-};
-use tokio::process::Command;
+use rmcp::{model::CallToolResult, schemars};
 
 /// MCP request schema for `ping_target`.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
@@ -31,39 +24,71 @@ pub async fn run(
     config: &RavenConfig,
     req: PingRequest,
 ) -> Result<CallToolResult, rmcp::ErrorData> {
-    safety::check_allowlist("ping", &config.safety).map_err(crate::error::to_mcp)?;
     safety::validate_target(&req.target).map_err(crate::error::to_mcp)?;
 
     // Clamp packet count to prevent abuse (1-10 range)
-    let count = req.count.unwrap_or(4).clamp(1, 10);
-
-    let output = tokio::time::timeout(
-        std::time::Duration::from_secs(config.execution.default_timeout_secs),
-        Command::new("ping")
-            .args(["-c", &count.to_string(), &req.target])
-            .kill_on_drop(true)
-            .output(),
+    let count = req.count.unwrap_or(4).clamp(1, 10).to_string();
+    super::run_and_format(
+        config,
+        "ping",
+        Some(req.target.as_str()),
+        &["-c", &count, &req.target],
+        None,
+        |_| None,
     )
     .await
-    .map_err(|_| {
-        rmcp::ErrorData::new(
-            rmcp::model::ErrorCode::INTERNAL_ERROR,
-            "ping timed out",
-            None,
-        )
-    })?
-    .map_err(|e| {
-        rmcp::ErrorData::new(rmcp::model::ErrorCode::INTERNAL_ERROR, e.to_string(), None)
-    })?;
+}
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let result = if output.status.success() {
-        safety::truncate_output(&stdout, config.safety.effective_max_output_chars())
-    } else {
-        format!("ping failed (exit {}):\n{stderr}", output.status)
-    };
+    /// A config whose `ping` is coreutils `echo`, so the test runs the real
+    /// executor path without sending a packet anywhere.
+    fn echo_config(dir: &std::path::Path) -> RavenConfig {
+        let mut config = RavenConfig::default();
+        config.execution.output_dir = dir.to_string_lossy().into_owned();
+        config
+            .safety
+            .tool_paths
+            .insert("ping".into(), "echo".into());
+        config
+    }
 
-    Ok(CallToolResult::success(vec![ContentBlock::text(result)]))
+    fn text(result: &CallToolResult) -> &str {
+        result.content[0]
+            .as_text()
+            .map(|t| t.text.as_str())
+            .unwrap_or("")
+    }
+
+    #[tokio::test]
+    async fn ping_runs_through_the_executor_and_is_audited() {
+        let dir = tempfile::tempdir().unwrap();
+        let req = PingRequest {
+            target: "127.0.0.1".into(),
+            count: Some(42),
+        };
+        let result = run(&echo_config(dir.path()), req).await.unwrap();
+        // echo prints the argument list: the count is clamped to 10.
+        assert!(text(&result).contains("-c 10 127.0.0.1"), "{result:?}");
+
+        let log = std::fs::read_to_string(dir.path().join("audit.log")).unwrap();
+        let entry: serde_json::Value = serde_json::from_str(log.trim()).unwrap();
+        assert_eq!(entry["tool"], "ping");
+        assert_eq!(entry["args"], serde_json::json!(["-c", "10", "127.0.0.1"]));
+    }
+
+    #[tokio::test]
+    async fn ping_is_refused_when_not_allowlisted() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = echo_config(dir.path());
+        config.safety.allowed_tools.retain(|t| t != "ping");
+        let req = PingRequest {
+            target: "127.0.0.1".into(),
+            count: None,
+        };
+        let err = run(&config, req).await.unwrap_err();
+        assert_eq!(err.code, rmcp::model::ErrorCode::INVALID_REQUEST);
+    }
 }

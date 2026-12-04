@@ -60,10 +60,8 @@ These apply to every call and ***cannot be switched off in config***.
 
 A binary runs ***only if its name is in `[safety] allowed_tools`***.
 
-The check sits in the only places that start a process:
-- the executor,
-- the background scan launcher,
-- the `ping_target` handler.
+The check sits in the executor, the only place that starts a process. The
+background scan launcher runs it too, so a refused scan never gets an ID.
 
 ### Target validation
 
@@ -352,8 +350,6 @@ The target is kept.
   or a tool missing from the allowlist. Those appear only in the server's
   stderr log.
 - **Runs that hit the timeout** or failed to start.
-- **`ping_target`**, which starts `ping` itself and does not go through the
-  executor.
 - **Anything done through Metasploit RPC**.
 - **Saving or deleting findings**, and generating reports.
 
