@@ -17,6 +17,7 @@
 use crate::audit::{AuditEntry, Outcome};
 use crate::config::RavenConfig;
 use crate::error::PentestError;
+use crate::leash::Leash;
 use crate::safety;
 use std::collections::BTreeMap;
 use std::process::Stdio;
@@ -384,7 +385,8 @@ pub async fn run_unmetered(
 /// 2. Timeout resolution (explicit → per-tool config → global default)
 /// 3. Binary path resolution (custom path → `$PATH`)
 /// 4. Proxy env var injection from [`NetworkConfig`](crate::config::NetworkConfig)
-/// 5. `kill_on_drop(true)` ensures the child is killed if the future is cancelled
+/// 5. `kill_on_drop(true)` and a [`Leash`] stop the child, its own children and
+///    a root child behind `sudo` when the future is dropped or the server dies
 /// 6. Output truncation to `max_output_chars`
 /// 7. Quality assessment on successful exits
 /// 8. One audit line per launch, through [`RunRecord`], with an `outcome` of
@@ -424,8 +426,10 @@ async fn run_inner(
         },
     };
     let mut cmd = if used_sudo {
+        // `-n` fails at once where sudo would ask for a password. The leash
+        // below gives the child a terminal, and sudo would wait on it.
         let mut c = Command::new("sudo");
-        c.arg(binary);
+        c.args(["-n", binary]);
         c
     } else {
         Command::new(binary)
@@ -435,6 +439,13 @@ async fn run_inner(
     // a pipe (e.g. ProjectDiscovery httpx, even with -u) would otherwise block
     // forever waiting on it. No wrapped tool is fed data via stdin.
     cmd.args(args).stdin(Stdio::null()).kill_on_drop(true);
+    // Held until this function returns or its future is dropped. Without a
+    // pty, as in a container with no devpts, the run goes ahead unleashed.
+    let _leash = Leash::attach(&mut cmd)
+        .inspect_err(|e| {
+            tracing::warn!("{tool}: no pty, a cancelled run may outlive its call: {e}")
+        })
+        .ok();
 
     // Inject proxy env vars (both cases for tool compatibility)
     if let Some(ref proxy) = config.network.http_proxy {
@@ -647,7 +658,7 @@ mod tests {
     fn audit_config(dir: &std::path::Path) -> crate::config::RavenConfig {
         let mut config = crate::config::RavenConfig::default();
         config.execution.output_dir = dir.to_string_lossy().into_owned();
-        config.safety.allowed_tools = vec!["echo".into(), "sleep".into(), "missing".into()];
+        config.safety.allowed_tools = ["echo", "sleep", "missing", "sh"].map(Into::into).into();
         config
             .safety
             .tool_paths
@@ -727,6 +738,58 @@ mod tests {
         assert_eq!(log.len(), 1);
         assert_eq!(log[0]["outcome"], "cancelled");
         assert_eq!(log[0]["success"], false);
+    }
+
+    /// Whether `pid` is still running. A zombie has already stopped.
+    fn alive(pid: &str) -> bool {
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|stat| !stat.rsplit(')').next().unwrap_or("").starts_with(" Z"))
+    }
+
+    /// Start a shell that leaves a `sleep` child behind, drop the run mid-way
+    /// and report whether that child stopped.
+    async fn dropped_run_stops_its_child(config: &crate::config::RavenConfig) -> bool {
+        let pid_file = std::path::Path::new(&config.execution.output_dir).join("pid");
+        let script = format!("sleep 300 & echo $! > {}; wait", pid_file.display());
+        let args = ["-c", script.as_str()];
+        let run = super::run(config, "sh", None, &args, None);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(1500), run)
+                .await
+                .is_err()
+        );
+        let pid = std::fs::read_to_string(&pid_file).expect("the shell never started");
+        for _ in 0..50 {
+            if !alive(pid.trim()) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn a_dropped_run_stops_the_whole_process_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(dropped_run_stops_its_child(&audit_config(dir.path())).await);
+    }
+
+    /// Needs passwordless sudo, which CI runners have. Skipped elsewhere.
+    #[tokio::test]
+    async fn a_dropped_sudo_run_stops_the_root_child() {
+        let passwordless = std::process::Command::new("sudo")
+            .args(["-n", "true"])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !passwordless {
+            eprintln!("skipped: no passwordless sudo");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = audit_config(dir.path());
+        config.safety.sudo_tools = vec!["sh".into()];
+        assert!(dropped_run_stops_its_child(&config).await);
     }
 
     #[tokio::test]

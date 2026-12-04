@@ -193,13 +193,21 @@ success with no hosts.
   tells the server they need neither root nor `sudo`, so it no longer refuses
   `run_masscan` or `scan_type: "os"`.
 
-**What is not confirmed, masscan:**
-In the image masscan starts and sends as the default user, with no permission
-error. Against another container on Docker's bridge network it reported no
-open ports, and it reported none as root either, where nmap found the port at
-once. So the privilege problem is solved, and masscan's results on a bridge
-network are not to be trusted. It has not been tested against a routed
-target.
+**masscan does not see targets on the container's own network:**
+- **What happens**. In the image masscan starts and sends as the default
+  user, with no permission error. Against another container on the same
+  Docker network it reports no open ports, where nmap finds the port at
+  once.
+- **Why**. masscan builds its own frames and addresses every one of them to
+  the gateway's hardware address, including those for a target that sits on
+  its own network. A Docker bridge does not pass such a frame back to the
+  target. Checked on 2026-12-04 with masscan 1.3.2: the same scan with
+  `--router-mac` set to the target's hardware address found the port.
+- **What to do**. Use `run_nmap` for a target on the container's own
+  network. `run_masscan` has no parameter for `--router-mac`.
+- **Not confirmed**. A target reached through the gateway, which is the
+  usual case for a real engagement, should work by the same reasoning. It
+  has not been tested from the image.
 
 **Two container options that break it:**
 - **`--cap-drop=NET_RAW`**, or `--cap-drop=ALL`. nmap and masscan then
