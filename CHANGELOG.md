@@ -13,6 +13,13 @@ minor versions may carry feature additions and refinements).
   Before, `findings/` and `targets/` were `0755` and reports `0644`. The
   server warns at startup when `output_dir` is open to group or other. (#35)
 
+### Added
+- `[scope] resolve = true` looks up each allowed hostname and refuses it
+  if any address is in `denied_cidrs`, or outside `allowed_cidrs` when that
+  list is set, so `meta.example.com` pointing at `169.254.169.254` no longer
+  gets through.
+  Off by default. A failed lookup refuses. (#31)
+
 ### Fixed
 - `ping_target` runs through the executor like every other tool, so it gets
   the launch cooldowns, the parallel-execution limit, proxy settings, the

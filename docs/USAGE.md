@@ -410,6 +410,7 @@ Loopback is always allowed unless `allow_localhost = false`.
 # denied_cidrs = ["169.254.169.254/32"]      # e.g. cloud metadata endpoint
 # denied_domains = []
 # allow_localhost = true
+# resolve = false                            # true: every address of a hostname must pass the CIDR rules
 ```
 
 | Key | Type | Default | Description |
@@ -420,6 +421,7 @@ Loopback is always allowed unless `allow_localhost = false`.
 | `denied_cidrs` | string list | `[]` | Blocked IP ranges (deny wins over allow). |
 | `denied_domains` | string list | `[]` | Blocked domains (deny wins over allow). |
 | `allow_localhost` | bool | `true` | Allow loopback (`localhost`, `127.0.0.0/8`, `::1`) regardless of the allowlists. |
+| `resolve` | bool | `false` | Resolve each hostname that passes the domain rules and refuse it if any address is in `denied_cidrs`, or outside `allowed_cidrs` when that list is set. With no `allowed_cidrs`, only `denied_cidrs` applies to the addresses. A failed or empty lookup refuses. See [SAFETY.md](SAFETY.md#engagement-scope) for the exact rules and the check-then-use limit. |
 
 ### `[execution]` - Timeouts, Concurrency, Output
 

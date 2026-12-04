@@ -310,6 +310,10 @@ pub struct ScopeConfig {
     /// Always allow loopback targets (`localhost`, `127.0.0.0/8`, `::1`) regardless
     /// of the lists. Default true so local lab targets (Juice Shop, DVWA) keep working.
     pub allow_localhost: bool,
+    /// Resolve hostname targets and require every returned address to pass the
+    /// CIDR rules too, on top of the domain rules. Default false: engagements
+    /// that define scope by name keep working, and no lookup leaves the machine.
+    pub resolve: bool,
 }
 
 impl Default for ScopeConfig {
@@ -321,6 +325,7 @@ impl Default for ScopeConfig {
             denied_cidrs: Vec::new(),
             denied_domains: Vec::new(),
             allow_localhost: true,
+            resolve: false,
         }
     }
 }
@@ -889,6 +894,17 @@ mod tests {
         assert!(cfg.validate().is_ok());
         cfg.safety.sqlmap_max_level = 99;
         assert!(cfg.validate().is_err());
+    }
+
+    #[test]
+    fn scope_resolve_parses_and_defaults_off() {
+        let scope: ScopeConfig =
+            toml::from_str("enabled = true\nresolve = true\nallowed_domains = [\"example.com\"]")
+                .unwrap();
+        assert!(scope.resolve);
+        // No allowed_cidrs is valid: resolved addresses then face only the deny list.
+        assert!(scope.validate().is_ok());
+        assert!(!ScopeConfig::default().resolve);
     }
 
     #[test]

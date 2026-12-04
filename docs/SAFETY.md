@@ -245,11 +245,63 @@ allow_localhost = true
 - **A rejection tells the model** that this is an authorisation boundary and
   that it should not retry with a reformatted target.
 
+**Checking where a name points, `resolve = true`:**
+
+By default the scope compares the name you pass and never looks it up. That
+suits engagements scoped by name. If your scope is a set of address ranges,
+set `resolve = true` so that a name inside `allowed_domains` cannot point
+somewhere else, such as `meta.example.com` pointing at
+`169.254.169.254`.
+
+```toml
+[scope]
+enabled = true
+resolve = true
+allowed_cidrs = ["10.20.0.0/16"]
+allowed_domains = ["example.com"]
+denied_cidrs = ["169.254.169.254/32"]
+```
+
+With `resolve = true`, a hostname target goes through these steps:
+
+1. **The name rules run first**. A name that matches `denied_domains`, or no
+   `allowed_domains` entry, is refused ***without a lookup***.
+2. **The server resolves the name** through the system resolver, which reads
+   `/etc/hosts` and asks your configured DNS servers. The lookup has a
+   3 second limit.
+3. **Every address must pass the CIDR rules**. An address in `denied_cidrs`
+   refuses the target. When `allowed_cidrs` is set, so does an address that
+   no entry contains; when it is empty, only the deny list applies.
+   ***One bad address is enough***. An IPv4-mapped IPv6 address is
+   checked as the IPv4 address inside it.
+4. **No answer means no**. A failed lookup, a timeout or an empty answer
+   refuses the target.
+
+Also with `resolve = true`:
+
+- **A scope defined by name alone works too**. With `allowed_domains` and
+  `denied_cidrs` but no `allowed_cidrs`, resolved addresses only have to stay
+  out of the denied ranges. IP literal targets still need an `allowed_cidrs`
+  entry, as before.
+- **IP and CIDR targets are not looked up**. They go through the CIDR rules
+  as before.
+- **For a URL or `host:port`**, only the host part is resolved.
+- **Loopback addresses pass** while `allow_localhost` is on, also when an
+  allowed name resolves to one. `localhost` and `*.localhost` skip the domain
+  lists as before, but their addresses are checked like any other name's.
+- **`http_request` resolves each redirect hop** before it follows it.
+- **The lookup leaves the machine**. Your DNS servers see every name that
+  passes the domain rules, whether or not its addresses pass afterwards.
+
 **Limits of the scope check:**
 
-- **It compares the string you pass**. It ***does not resolve DNS***, so an
-  allowed hostname that resolves to an address outside your allowed ranges
-  still passes.
+- **With `resolve` off, it compares the string you pass**. It ***does not
+  resolve DNS***, so an allowed hostname that resolves to an address outside
+  your allowed ranges still passes.
+- **With `resolve` on, the tool still resolves the name itself**. The server
+  checks the addresses it got, then the wrapped tool looks the name up again.
+  A record that changes between the two lookups, or a resolver that answers
+  differently each time, ***gets past the check***.
 - **It runs once, before launch**. The server ***does not watch what a
   wrapped tool does afterwards***. A crawler or scanner that follows links or
   redirects on its own is governed by that tool's behaviour, not by this
