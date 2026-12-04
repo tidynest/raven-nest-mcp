@@ -373,8 +373,9 @@ Setup is in [METASPLOIT.md](METASPLOIT.md).
   `exploit/foobar` alone. The list is ***empty by default***, so nothing is
   blocked until you add entries.
 - **Second call to run an exploit**. The first `msf_exploit` call returns the
-  plan and ***runs nothing***. A second call with the same module, target,
-  port and payload runs it.
+  plan and ***runs nothing***. A second call with every parameter unchanged
+  runs it, if it comes within two minutes. After that the call counts as a
+  first call again.
 - **Session command filter**. `msf_sessions` refuses commands that start with
   `rm`, `del`, `format`, `mkfs`, `dd`, `shutdown`, `reboot`, `halt`,
   `poweroff` or `upload`.

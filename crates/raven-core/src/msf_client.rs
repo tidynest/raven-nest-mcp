@@ -16,6 +16,10 @@ use crate::config::MetasploitConfig;
 use crate::error::PentestError;
 use serde_json::Value;
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+/// How long a pending `msf_exploit` confirmation stays valid.
+const CONFIRMATION_TTL: Duration = Duration::from_secs(120);
 
 /// Convert `rmpv::Value` to `serde_json::Value`, coercing byte-array keys to UTF-8 strings.
 ///
@@ -94,8 +98,9 @@ pub struct MsfClient {
     http: reqwest::Client,
     /// Current auth token, refreshed transparently.
     token: Mutex<Option<String>>,
-    /// Pending exploit confirmation hash over every `msf_exploit` parameter.
-    pending_confirmation: Mutex<Option<u64>>,
+    /// Pending exploit confirmation: the hash over every `msf_exploit`
+    /// parameter, and when the first call stored it.
+    pending_confirmation: Mutex<Option<(u64, Instant)>>,
 }
 
 impl MsfClient {
@@ -494,19 +499,26 @@ impl MsfClient {
     // ── Confirmation gate ───────────────────────────────────────────
 
     /// Check if an exploit execution matches the pending confirmation.
-    /// Returns true if confirmed (second call matches), false if this is the first call.
+    ///
+    /// Returns true when a call with the same hash was made less than
+    /// [`CONFIRMATION_TTL`] ago. Any other call returns false and becomes the
+    /// new pending confirmation, so a stale match starts over.
     pub fn check_confirmation(&self, hash: u64) -> bool {
+        self.check_confirmation_at(hash, Instant::now())
+    }
+
+    /// [`Self::check_confirmation`] with the clock passed in, so tests can
+    /// age a confirmation without sleeping.
+    fn check_confirmation_at(&self, hash: u64, now: Instant) -> bool {
         let mut pending = self
             .pending_confirmation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if *pending == Some(hash) {
-            *pending = None;
-            true
-        } else {
-            *pending = Some(hash);
-            false
-        }
+        let confirmed = pending.is_some_and(|(stored, since)| {
+            stored == hash && now.saturating_duration_since(since) < CONFIRMATION_TTL
+        });
+        *pending = (!confirmed).then_some((hash, now));
+        confirmed
     }
 
     /// Clear any pending confirmation.
@@ -561,6 +573,27 @@ mod tests {
         assert!(!client.check_confirmation(222));
         // Original hash no longer pending
         assert!(!client.check_confirmation(111));
+    }
+
+    #[test]
+    fn confirmation_expires() {
+        let client = test_client();
+        let start = Instant::now();
+        assert!(!client.check_confirmation_at(7, start));
+        // Too late: refused, and this call becomes the new pending one.
+        assert!(!client.check_confirmation_at(7, start + CONFIRMATION_TTL));
+        // Inside the window of that newer call: confirmed.
+        let late = start + CONFIRMATION_TTL + Duration::from_secs(1);
+        assert!(client.check_confirmation_at(7, late));
+    }
+
+    #[test]
+    fn confirmation_holds_just_inside_the_window() {
+        let client = test_client();
+        let start = Instant::now();
+        assert!(!client.check_confirmation_at(7, start));
+        let almost = start + CONFIRMATION_TTL - Duration::from_millis(1);
+        assert!(client.check_confirmation_at(7, almost));
     }
 
     #[test]

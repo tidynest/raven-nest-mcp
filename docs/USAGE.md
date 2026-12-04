@@ -1169,7 +1169,7 @@ Execute an exploit module.
 
 When `require_confirmation` is enabled, which is the default, the ***first
 call shows a plan summary***. Calling again with identical parameters
-executes the exploit.
+within two minutes executes the exploit.
 
 The tool polls for completion with exponential backoff and reports any new
 sessions.
