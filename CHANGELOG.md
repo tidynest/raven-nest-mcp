@@ -22,6 +22,8 @@ minor versions may carry feature additions and refinements).
 
 ### Changed
 - `packaging/aur/PKGBUILD` targets 0.4.4.
+- `docs/INSTALL.md` says why masscan finds nothing on the container's own
+  Docker network, and to use nmap there. (#38)
 
 ### Fixed
 - `ping_target` runs through the executor like every other tool, so it gets
