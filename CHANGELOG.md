@@ -14,6 +14,12 @@ and #44.
 started its scan now comes back with `isError` set, and an unknown preset
 name is refused instead of running the default.
 
+### Security
+- chrono is out of `Cargo.lock`, which clears RUSTSEC-2026-0543. The crates
+  stopped using it in 0.4.2, but rmcp 3.11.0 still required it. rmcp 3.12.0
+  makes it optional, so the server now builds rmcp 3.12.0 without default
+  features. The tool list and schemas are unchanged.
+
 ### Changed
 - A tool that exits non-zero with no output is reported as an error that
   quotes the tool's stderr, instead of a success with a "minimal output"
