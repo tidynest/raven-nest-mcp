@@ -167,7 +167,7 @@ container.
 |---|---|
 | **Always enforced** | The tool allowlist. Target validation that rejects shell metacharacters and anything that is not an IP, CIDR, `host:port`, URL or hostname. Presets in place of raw flags. Strict schemas that reject unknown parameters. Wordlists and scan paths confined to `/usr/share/`, `/usr/lib/` and the output directory. A timeout per tool and a limit on parallel processes. |
 | **Off until you turn it on** | The engagement scope. Metasploit. NetExec. trufflehog's live verification of found secrets. Running any tool through `sudo`. |
-| **Needs a second call** | `msf_exploit`. The first call returns the plan and runs nothing. A second call with the same module, target, port and payload runs it. |
+| **Needs a second call** | `msf_exploit`. The first call returns the plan and runs nothing. A second call with every parameter unchanged, made within two minutes, runs it. |
 | **Capped** | sqlmap level and risk, hydra parallel tasks, masscan packet rate and john run time. The model can ask for less and never more. |
 | **Written to the audit log** | Every subprocess the server started and how it ended, including timeouts and cancelled runs. Every call refused before launch, with the reason. Every `http_request` that got a response, every Metasploit call, and saving or deleting findings and generating reports. Credential values are redacted. |
 

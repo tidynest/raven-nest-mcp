@@ -430,7 +430,8 @@ execution:
    `options`, and stores the hash. It returns a confirmation prompt showing ***exactly what will
    be executed***.
 2. **The second call runs the exploit** if the hash matches the pending
-   confirmation. The pending hash is then cleared.
+   confirmation and the first call was made less than two minutes ago. The
+   pending hash is then cleared.
 3. **A second call with changed parameters replaces the pending hash**. That
    means any parameter that differs from the first call. ***Execution does
    not proceed***.
@@ -444,10 +445,11 @@ asks before each tool call gives the operator the chance to stop it.
 The confirmation gate applies only to `msf_exploit`, not to auxiliary or
 post modules.
 
-**Note:**
-The pending confirmation ***does not expire***. It stays until a matching
-second call runs it or a different request replaces it. Issue #32 tracks
-adding an expiry.
+**Expiry:**
+A pending confirmation is ***valid for two minutes***. A matching call that
+arrives later runs nothing. It is treated as a new first call, so the plan
+is shown again and the two minutes start over. The time is fixed and has no
+config setting.
 
 ### Layer 5: Session Command Blocklist
 

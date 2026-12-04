@@ -21,6 +21,10 @@ minor versions may carry feature additions and refinements).
   Off by default. A failed lookup refuses. (#31)
 
 ### Changed
+- A pending `msf_exploit` confirmation expires after two minutes. A matching
+  second call that comes later runs nothing and counts as a new first call.
+  Before, the confirmation stayed valid until another request replaced
+  it. (#32)
 - `packaging/aur/PKGBUILD` targets 0.4.4.
 - `run_nmap` with `scan_type: "os"` passes `--privileged` when nmap is in
   `raw_socket_tools` and not in `sudo_tools`. nmap checks its user ID and
