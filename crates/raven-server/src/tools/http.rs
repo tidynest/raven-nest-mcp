@@ -221,12 +221,13 @@ pub async fn run(
         &raven_core::audit::AuditEntry {
             tool: "http_request",
             args: &[method.as_str(), req.url.as_str()],
+            target: parsed.host_str(),
             exit_code: Some(status.as_u16() as i32),
             success: status.is_success(),
             duration_ms: elapsed.as_millis(),
-            sudo: false,
             bytes_out: body_bytes.len(),
-            quality: "Complete",
+            quality: Some("Complete"),
+            ..Default::default()
         },
     );
 
@@ -272,21 +273,10 @@ pub async fn run(
             "cookies": cookies_line,
             "timestamp": raven_core::time::Timestamp::now().to_rfc3339()
         });
-        use std::os::unix::fs::OpenOptionsExt;
-        let _ = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&cookie_file)
-            .and_then(|mut f| {
-                use std::io::Write;
-                f.write_all(
-                    serde_json::to_string_pretty(&data)
-                        .unwrap_or_default()
-                        .as_bytes(),
-                )
-            });
+        let _ = raven_core::safety::write_file_secure(
+            &cookie_file,
+            serde_json::to_string_pretty(&data).unwrap_or_default(),
+        );
     }
 
     Ok(CallToolResult::success(vec![ContentBlock::text(output)]))

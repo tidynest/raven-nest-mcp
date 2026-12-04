@@ -410,6 +410,7 @@ Loopback is always allowed unless `allow_localhost = false`.
 # denied_cidrs = ["169.254.169.254/32"]      # e.g. cloud metadata endpoint
 # denied_domains = []
 # allow_localhost = true
+# resolve = false                            # true: every address of a hostname must pass the CIDR rules
 ```
 
 | Key | Type | Default | Description |
@@ -420,6 +421,7 @@ Loopback is always allowed unless `allow_localhost = false`.
 | `denied_cidrs` | string list | `[]` | Blocked IP ranges (deny wins over allow). |
 | `denied_domains` | string list | `[]` | Blocked domains (deny wins over allow). |
 | `allow_localhost` | bool | `true` | Allow loopback (`localhost`, `127.0.0.0/8`, `::1`) regardless of the allowlists. |
+| `resolve` | bool | `false` | Resolve each hostname that passes the domain rules and refuse it if any address is in `denied_cidrs`, or outside `allowed_cidrs` when that list is set. With no `allowed_cidrs`, only `denied_cidrs` applies to the addresses. A failed or empty lookup refuses. See [SAFETY.md](SAFETY.md#engagement-scope) for the exact rules and the check-then-use limit. |
 
 ### `[execution]` - Timeouts, Concurrency, Output
 
@@ -1616,16 +1618,16 @@ subprocess is spawned:
 
     See [docs/METASPLOIT.md](METASPLOIT.md).
 
-11. **Audit logging**. Every subprocess the executor ran to completion, and
-    every `http_request`, is appended to `{output_dir}/audit.log` as JSON
-    lines, with the tool, target and credential-redacted arguments. It is
+11. **Audit logging**. One JSON line per call goes to
+    `{output_dir}/audit.log`, with the tool, target, credential-redacted
+    arguments and an `outcome`. It covers every subprocess however it ended,
+    calls refused before launch with the reason, `http_request`, Metasploit
+    calls, and saving or deleting findings and generating reports. It is
     best effort and never blocks the tool call.
 
     ***Not recorded***:
-    - rejected calls,
-    - timed-out runs,
-    - `ping_target`,
-    - Metasploit RPC calls.
+    - an `http_request` that fails before a response,
+    - a call turned away for capacity.
 
 **Read more:**
 [SAFETY.md](SAFETY.md) covers each of these controls in more depth, with the
