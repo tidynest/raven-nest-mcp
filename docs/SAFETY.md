@@ -372,10 +372,12 @@ Setup is in [METASPLOIT.md](METASPLOIT.md).
   `exploit/foo` blocks `exploit/foo` and `exploit/foo/bar` and leaves
   `exploit/foobar` alone. The list is ***empty by default***, so nothing is
   blocked until you add entries.
-- **Second call to run an exploit**. The first `msf_exploit` call returns the
-  plan and ***runs nothing***. A second call with every parameter unchanged
-  runs it, if it comes within two minutes. After that the call counts as a
-  first call again.
+- **Approval before an exploit**. With a client that supports MCP
+  elicitation, `msf_exploit` asks the person for a yes and runs only on an
+  explicit approval. Otherwise the first call returns the plan and ***runs
+  nothing***, and a second call with every parameter unchanged runs it, if it
+  comes within two minutes. After that the call counts as a first call
+  again.
 - **Session command filter**. `msf_sessions` refuses commands that start with
   `rm`, `del`, `format`, `mkfs`, `dd`, `shutdown`, `reboot`, `halt`,
   `poweroff` or `upload`.
@@ -384,11 +386,12 @@ Setup is in [METASPLOIT.md](METASPLOIT.md).
 
 **Be clear about what two of these are worth:**
 
-- **The second call is made by the same model that made the first**. It
-  forces the model to state the plan before acting, and it gives a client
-  that shows tool calls a moment where a person can stop it. It is ***not a
-  human approval step***. If you would like one, use your MCP client's own
-  approval prompt for `msf_exploit`.
+- **The two-call fallback is made by the same model that made the first
+  call**. It forces the model to state the plan before acting, and it gives a
+  client that shows tool calls a moment where a person can stop it. It is
+  ***not a human approval step***. The elicitation path above is, where the
+  client supports it. If yours does not, use its own approval prompt for
+  `msf_exploit`.
 - **The session filter is a prefix match on the start of the command**. It
   catches the obvious accident. Anything with shell access can get around
   it, so ***treat a session as full access to the target***.

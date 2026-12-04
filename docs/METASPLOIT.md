@@ -421,9 +421,19 @@ path prefix.
 
 ### Layer 4: Confirmation Gate
 
-When `require_confirmation = true`, which is the default, `msf_exploit`
-requires the caller to ***submit identical parameters twice*** before
-execution:
+When `require_confirmation = true`, which is the default, `msf_exploit` does
+not run until it has approval. How it gets that depends on the client.
+
+**A client that supports MCP elicitation** is asked directly. Before anything
+reaches Metasploit, the server sends the plan as a yes-or-no elicitation and
+waits up to two minutes. The exploit runs ***only on an explicit yes***. A
+no, a dismissed prompt, no answer in time, and a client that cannot be asked
+all run nothing, and the reason is shown to the operator. The person at the
+client answers, not the model, so on this path it ***is a human approval
+step***. raven-nest-client answers these prompts from the terminal.
+
+**A client that does not announce elicitation** falls back to a two-call
+gate:
 
 1. **The first call stores a pending confirmation**. The handler hashes the
    whole request, every parameter including `lhost`, `lport` and
@@ -436,20 +446,19 @@ execution:
    means any parameter that differs from the first call. ***Execution does
    not proceed***.
 
-The same caller makes both calls, so on its own this is ***not a human
-approval step***.
-
-It puts the plan in the transcript before anything runs, and a client that
-asks before each tool call gives the operator the chance to stop it.
+The same caller makes both calls on the fallback path, so on its own it is
+***not a human approval step***. It puts the plan in the transcript before
+anything runs, and a client that asks before each tool call gives the
+operator the chance to stop it.
 
 The confirmation gate applies only to `msf_exploit`, not to auxiliary or
 post modules.
 
 **Expiry:**
-A pending confirmation is ***valid for two minutes***. A matching call that
-arrives later runs nothing. It is treated as a new first call, so the plan
-is shown again and the two minutes start over. The time is fixed and has no
-config setting.
+The two-call fallback's pending confirmation is ***valid for two minutes***.
+A matching call that arrives later runs nothing. It is treated as a new first
+call, so the plan is shown again and the two minutes start over. The time is
+fixed and has no config setting.
 
 ### Layer 5: Session Command Blocklist
 
