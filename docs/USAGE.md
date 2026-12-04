@@ -369,7 +369,8 @@ sudo -n masscan --version   # same
 ```
 
 When a tool is listed in `sudo_tools`, the executor invokes it as
-`sudo /usr/bin/nmap <args>` instead of `nmap <args>`.
+`sudo -n /usr/bin/nmap <args>` instead of `nmap <args>`. With `-n`, a
+missing sudoers rule fails at once and never waits for a password.
 
 The tool handlers skip their root-privilege check when sudo is configured.
 
@@ -1588,7 +1589,9 @@ subprocess is spawned:
 
 6. **Execution containment**. Each run is held in by
    - a configurable timeout per tool,
-   - `kill_on_drop` on all subprocesses, so there are no orphaned processes,
+   - a session per subprocess that the kernel hangs up when the call is
+     cancelled, the client disconnects or the server dies, `sudo` tools
+     included,
    - an enforced concurrent scan limit.
 
 7. **Output sanitisation**. Output is truncated at `max_output_chars`, 70%

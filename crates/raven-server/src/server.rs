@@ -1207,7 +1207,8 @@ impl ServerHandler for RavenServer {
             .map(Into::into)
     }
 
-    /// Route a tool call and record a refusal in the audit log.
+    /// Route a tool call, stop it when the client cancels or disconnects, and
+    /// record a refusal in the audit log.
     ///
     /// Every call passes here, so a call turned away before anything ran, such
     /// as an out-of-scope target, a tool missing from the allowlist, a gate
@@ -1221,10 +1222,18 @@ impl ServerHandler for RavenServer {
     ) -> Result<CallToolResponse, rmcp::ErrorData> {
         let tool = request.name.clone();
         let target = request_target(request.arguments.as_ref());
-        let result = self
-            .tool_router
-            .call(ToolCallContext::new(self, request, context))
-            .await;
+        // rmcp cancels this token on `notifications/cancelled` and when the
+        // client disconnects, and leaves the handler running. Dropping the
+        // handler here is what stops the scanner behind it.
+        let cancelled = context.ct.clone();
+        let result = tokio::select! {
+            biased;
+            () = cancelled.cancelled() => Err(rmcp::ErrorData::internal_error(
+                format!("{tool} cancelled by the client"),
+                None,
+            )),
+            result = self.tool_router.call(ToolCallContext::new(self, request, context)) => result,
+        };
         if let Err(err) = &result {
             self.audit_refusal(&tool, target.as_deref(), err);
         }
@@ -1394,52 +1403,98 @@ mod tests {
 
     // --- audit log ---
 
-    /// Drives the real dispatch path, `call_tool`, over an in-memory pipe with
-    /// raw JSON-RPC lines. Both calls are refused before any process starts.
-    #[tokio::test]
-    async fn a_refused_call_is_audited_once_at_dispatch() {
-        use rmcp::ServiceExt;
-        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    type Wire = tokio::io::DuplexStream;
 
-        let dir = tempfile::tempdir().unwrap();
-        let mut config = raven_core::config::RavenConfig::default();
-        config.execution.output_dir = dir.path().to_string_lossy().into_owned();
-        config.safety.allowed_tools.retain(|t| t != "ping");
-        let (client, server_io) = tokio::io::duplex(64 * 1024);
-        let server = tokio::spawn(async move {
-            let running = RavenServer::new(config).serve(server_io).await.unwrap();
-            let _ = running.waiting().await;
-        });
+    /// A server on an in-memory pipe, past the handshake, for tests that
+    /// drive the real dispatch path, `call_tool`, with raw JSON-RPC lines.
+    struct Session {
+        lines: tokio::io::Lines<tokio::io::BufReader<tokio::io::ReadHalf<Wire>>>,
+        write: tokio::io::WriteHalf<Wire>,
+        server: tokio::task::JoinHandle<()>,
+    }
 
-        let (read, mut write) = tokio::io::split(client);
-        let mut lines = tokio::io::BufReader::new(read).lines();
-        let messages = [
-            serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-                "protocolVersion": "2025-06-18", "capabilities": {},
-                "clientInfo": {"name": "audit-test", "version": "0"}}}),
-            serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-            // Shell metacharacter: refused by target validation.
-            serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                "params": {"name": "ping_target", "arguments": {"target": "127.0.0.1;id"}}}),
-            // ping is off the allowlist: refused by the executor's gate.
-            serde_json::json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-                "params": {"name": "ping_target", "arguments": {"target": "127.0.0.1"}}}),
-        ];
-        for msg in messages {
-            write
+    impl Session {
+        async fn open(config: raven_core::config::RavenConfig) -> Self {
+            use rmcp::ServiceExt;
+            use tokio::io::AsyncBufReadExt;
+
+            let (client, server_io) = tokio::io::duplex(64 * 1024);
+            let server = tokio::spawn(async move {
+                let running = RavenServer::new(config).serve(server_io).await.unwrap();
+                let _ = running.waiting().await;
+            });
+            let (read, write) = tokio::io::split(client);
+            let lines = tokio::io::BufReader::new(read).lines();
+            let mut session = Self {
+                lines,
+                write,
+                server,
+            };
+            session
+                .send(
+                    serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                    "clientInfo": {"name": "test", "version": "0"}}}),
+                )
+                .await;
+            session.reply().await;
+            session
+                .send(serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+                .await;
+            session
+        }
+
+        async fn send(&mut self, msg: serde_json::Value) {
+            use tokio::io::AsyncWriteExt;
+            self.write
                 .write_all(format!("{msg}\n").as_bytes())
                 .await
                 .unwrap();
         }
-        let mut answered = 0;
-        while answered < 3 {
-            let line = lines.next_line().await.unwrap().expect("server replies");
-            let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
-            if reply.get("id").is_some() {
-                answered += 1;
+
+        async fn call(&mut self, id: u32, name: &str, arguments: serde_json::Value) {
+            self.send(
+                serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+                "params": {"name": name, "arguments": arguments}}),
+            )
+            .await;
+        }
+
+        /// The next message that answers a request.
+        async fn reply(&mut self) -> serde_json::Value {
+            loop {
+                let line = self.lines.next_line().await.unwrap().expect("a reply");
+                let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+                if reply.get("id").is_some() {
+                    return reply;
+                }
             }
         }
-        server.abort();
+    }
+
+    /// Both calls are refused before any process starts.
+    #[tokio::test]
+    async fn a_refused_call_is_audited_once_at_dispatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = raven_core::config::RavenConfig::default();
+        config.execution.output_dir = dir.path().to_string_lossy().into_owned();
+        config.safety.allowed_tools.retain(|t| t != "ping");
+        let mut session = Session::open(config).await;
+        // Shell metacharacter: refused by target validation.
+        session
+            .call(
+                2,
+                "ping_target",
+                serde_json::json!({"target": "127.0.0.1;id"}),
+            )
+            .await;
+        // ping is off the allowlist: refused by the executor's gate.
+        session
+            .call(3, "ping_target", serde_json::json!({"target": "127.0.0.1"}))
+            .await;
+        session.reply().await;
+        session.reply().await;
+        session.server.abort();
 
         let log = crate::tools::audit_lines(dir.path());
         assert_eq!(log.len(), 2, "one line per refusal: {log:?}");
@@ -1462,6 +1517,81 @@ mod tests {
                 .unwrap()
                 .contains("tool not allowed: ping")
         );
+    }
+
+    /// A `ping_target` call whose `ping` is a script that records its PID and
+    /// then sleeps. Returns the session and that PID once the script runs.
+    async fn session_with_a_running_scan(dir: &std::path::Path) -> (Session, String) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let pid_file = dir.join("pid");
+        let script = dir.join("slow-ping");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\necho $$ > {}\nexec sleep 300\n",
+                pid_file.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut config = raven_core::config::RavenConfig::default();
+        config.execution.output_dir = dir.to_string_lossy().into_owned();
+        config
+            .safety
+            .tool_paths
+            .insert("ping".into(), script.to_string_lossy().into_owned());
+        let mut session = Session::open(config).await;
+        session
+            .call(2, "ping_target", serde_json::json!({"target": "127.0.0.1"}))
+            .await;
+        for _ in 0..100 {
+            if let Ok(pid) = std::fs::read_to_string(&pid_file)
+                && !pid.trim().is_empty()
+            {
+                return (session, pid.trim().to_owned());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the scan never started");
+    }
+
+    /// Wait for the process to stop and for its audit line, and return the
+    /// line's outcome.
+    async fn outcome_once_stopped(dir: &std::path::Path, pid: &str) -> serde_json::Value {
+        let stat = format!("/proc/{pid}/stat");
+        for _ in 0..100 {
+            let log = crate::tools::audit_lines(dir);
+            if !std::path::Path::new(&stat).exists() && !log.is_empty() {
+                return log[0]["outcome"].clone();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        panic!("process {pid} outlived its call");
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_call_stops_its_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut session, pid) = session_with_a_running_scan(dir.path()).await;
+        session
+            .send(
+                serde_json::json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                "params": {"requestId": 2, "reason": "test"}}),
+            )
+            .await;
+        assert_eq!(outcome_once_stopped(dir.path(), &pid).await, "cancelled");
+        session.server.abort();
+    }
+
+    #[tokio::test]
+    async fn a_client_that_disconnects_stops_its_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let (session, pid) = session_with_a_running_scan(dir.path()).await;
+        // Closing the pipe is what a client that exits or is killed does.
+        let Session { lines, write, .. } = session;
+        drop((lines, write));
+        assert_eq!(outcome_once_stopped(dir.path(), &pid).await, "cancelled");
     }
 
     #[test]

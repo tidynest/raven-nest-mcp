@@ -24,6 +24,15 @@ minor versions may carry feature additions and refinements).
 - `packaging/aur/PKGBUILD` targets 0.4.4.
 
 ### Fixed
+- A scan stops when its call is abandoned. The server now drops a call the
+  client cancels with `notifications/cancelled`, and every running call when
+  the client disconnects. Each tool runs in its own session on a
+  pseudo-terminal the server holds, so dropping the call, or the server
+  dying, makes the kernel hang up the tool, the children it started and a
+  root process behind `sudo`. Before, a cancelled call ran to its timeout
+  and a `sudo` scan could not be stopped at all. (#26)
+- Tools in `sudo_tools` run through `sudo -n`, so a missing sudoers rule
+  fails at once.
 - `ping_target` runs through the executor like every other tool, so it gets
   the launch cooldowns, the parallel-execution limit, proxy settings, the
   quality check and a line in the audit log. It used to start `ping`

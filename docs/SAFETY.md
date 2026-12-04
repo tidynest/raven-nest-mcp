@@ -42,7 +42,8 @@ directly with no shell in between, and records what ran.
    cooldown, and starts the binary with `tokio::process::Command`. There is
    ***no `sh -c` anywhere in the workspace***.
 5. **The child runs under a timeout**. Its stdin is closed, and it is
-   ***killed if the call is cancelled***.
+   ***stopped if the call is cancelled or the client disconnects***. See
+   [When a call is abandoned](#when-a-call-is-abandoned).
 6. **The server truncates the output**, parses it into a summary where a
    parser exists, strips ANSI codes, and ***fits it to the context budget***.
 7. **The executor** ***appends one line to the audit log***, however the run
@@ -51,8 +52,45 @@ directly with no shell in between, and records what ran.
 
 **Source:**
 - `crates/raven-core/src/executor.rs`,
+- `crates/raven-core/src/leash.rs`,
 - `crates/raven-core/src/safety.rs`,
 - `crates/raven-server/src/server.rs`.
+
+### When a call is abandoned
+
+A scan stops when nobody is waiting for it any more:
+
+| What happened | What the server does |
+|---|---|
+| The client sent `notifications/cancelled` for the call | drops the call at once, which stops its process |
+| The client closed the connection or exited | finishes sending replies for up to 5 seconds, then drops every call still running and exits |
+| `cancel_scan` on a background scan | aborts the scan's task, which stops its process |
+| The server was killed, even with `SIGKILL` | nothing, the kernel stops the processes |
+
+**How the process is stopped:**
+- **Each tool runs as the leader of its own session**, on a pseudo-terminal
+  that only the server holds open.
+- **When the call is dropped or the server dies, the terminal closes**. The
+  kernel then sends `SIGHUP` to that session, which reaches the tool and the
+  children it started.
+- **A tool behind `sudo` is covered too**. The server may not signal a root
+  process, and the kernel's hangup needs no permission. `sudo` passes it on
+  to the command.
+- **The direct child also gets `SIGKILL`** where the server is allowed to
+  send it.
+
+**Limits:**
+- **A client that stops waiting without saying so** leaves the scan running
+  until the tool's timeout. The server cannot tell. The Raven Nest client
+  sends the cancellation.
+- **A background scan belongs to the server, not to one call**. It runs on
+  after the call that launched it returns, and stops with `cancel_scan` or
+  when the server exits.
+- **A process that ignores `SIGHUP` and was started by a wrapper** can
+  survive. None of the wrapped tools does that.
+- **Where no pseudo-terminal can be opened**, such as a container without
+  `devpts`, the server logs a warning and falls back to `SIGKILL` on the
+  direct child only.
 
 ## Always on
 
@@ -396,7 +434,7 @@ or `0`.
 | `completed` | The process ran and exited, whatever its exit code, or an RPC or findings call returned without error |
 | `timeout` | The process was killed at its timeout |
 | `spawn_failed` | The process could not be started, usually a missing binary |
-| `cancelled` | The call was dropped while the process ran, for example by `cancel_scan` |
+| `cancelled` | The call was dropped while the process ran: by `cancel_scan`, by the client cancelling the call, or by the client disconnecting |
 | `rejected` | The call was refused before anything ran. `reason` says why |
 | `failed` | A Metasploit RPC call or a findings write returned an error. `reason` says why |
 
