@@ -13,7 +13,7 @@ brings the scanners***.
 | [Container image](#container-image) | yes, all 22 | x86_64 Linux image |
 | [Prebuilt binary](#prebuilt-binary) | no | x86_64 Linux with glibc |
 | [Build from source](#build-from-source) | no | Linux, Rust 1.93 or newer |
-| [Arch Linux PKGBUILD](#arch-linux-pkgbuild) | no, listed as optional dependencies | x86_64 Arch |
+| [Arch Linux package](#arch-linux-package) | no, listed as optional dependencies | x86_64 Arch |
 
 Nothing else is built or tested.
 
@@ -31,7 +31,7 @@ stands.
   - [Reading the docs offline](#reading-the-docs-offline)
 - [Prebuilt binary](#prebuilt-binary)
 - [Build from source](#build-from-source)
-- [Arch Linux PKGBUILD](#arch-linux-pkgbuild)
+- [Arch Linux package](#arch-linux-package)
 - [Where the config comes from](#where-the-config-comes-from)
 - [Running tools that need root](#running-tools-that-need-root)
 - [Metasploit](#metasploit)
@@ -309,22 +309,40 @@ defaults***.
 Name the server `raven` with no hyphen.
 [LOCAL_AI_INTEGRATION.md](LOCAL_AI_INTEGRATION.md) explains why.
 
-## Arch Linux PKGBUILD
+## Arch Linux package
 
-`packaging/aur/PKGBUILD` builds the server from the release tarball and lists
-every scanner as an optional dependency.
+The server is on the AUR as two packages. Pick one, they install the same
+files and cannot be installed together.
+
+| Package | What it does |
+|---------|--------------|
+| [`raven-nest-mcp-bin`](https://aur.archlinux.org/packages/raven-nest-mcp-bin) | unpacks the prebuilt binary from the GitHub release, done in seconds |
+| [`raven-nest-mcp`](https://aur.archlinux.org/packages/raven-nest-mcp) | compiles the server on your machine, which takes several minutes and needs `cargo` |
+
+With an AUR helper:
 
 ```bash
-cd packaging/aur
+yay -S raven-nest-mcp-bin
+```
+
+Without one:
+
+```bash
+git clone https://aur.archlinux.org/raven-nest-mcp-bin.git
+cd raven-nest-mcp-bin
 makepkg -si
 ```
+
+Both list every scanner as an optional dependency, so install the ones you
+use yourself.
 
 The package installs the reference config to
 `/usr/share/raven-nest-mcp/default.toml`. Copy it somewhere you own and point
 `RAVEN_CONFIG` at the copy.
 
-***The package is not on the AUR yet***. When it is, this section will say
-so.
+The recipes live in `packaging/aur` and `packaging/aur-bin` in this
+repository. The AUR packages follow each release by hand, so they can lag a
+day or so behind a new tag.
 
 ## Where the config comes from
 

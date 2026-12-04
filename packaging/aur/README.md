@@ -1,38 +1,53 @@
 # AUR packaging
 
-Source-build PKGBUILD for `raven-nest-mcp`. **The package is not on the AUR
-yet.** Until it is, build it locally with `makepkg -si` from this directory.
-The server needs only `glibc`/`gcc-libs`; every scanner it drives is an
-`optdepends` (install only what you use - many are in BlackArch/AUR).
+Both packages are on the AUR since 0.5.0:
 
-## Test before publishing
+| Package | Recipe | What it does |
+|---------|--------|--------------|
+| [`raven-nest-mcp`](https://aur.archlinux.org/packages/raven-nest-mcp) | `packaging/aur/PKGBUILD` | builds the server from the tag's source archive |
+| [`raven-nest-mcp-bin`](https://aur.archlinux.org/packages/raven-nest-mcp-bin) | `packaging/aur-bin/PKGBUILD` | unpacks the prebuilt binary from the GitHub release |
 
-```sh
-cd packaging/aur
-makepkg -f                       # build + package locally (full release compile)
-namcap PKGBUILD raven-nest-mcp-*.pkg.tar.zst   # lint sources and built package
-```
+They install the same files and conflict with each other. The server needs
+only `glibc` and `libgcc`; every scanner it drives is an `optdepends`
+(install only what you use - many are in BlackArch/AUR).
 
-## Publish to the AUR
-
-```sh
-git clone ssh://aur@aur.archlinux.org/raven-nest-mcp.git aur-raven
-cp PKGBUILD aur-raven/
-makepkg --printsrcinfo -p PKGBUILD > aur-raven/.SRCINFO   # regenerate, never hand-edit
-cd aur-raven && git add PKGBUILD .SRCINFO && git commit && git push
-```
-
-Requires your AUR account + registered SSH key (publishing is not done from this repo).
+The recipes in this repository are the source. The AUR repositories are
+copies, pushed by hand after a release.
 
 ## Updating for a new release
 
-Bump `pkgver`, reset `pkgrel=1`, refresh `sha256sums` for the new tag's source
-tarball (`updpkgsums`), regenerate `.SRCINFO`, then publish.
+Both recipes can only be updated after the tag is pushed and its release
+workflow has finished, because the checksums come from files that exist only
+then.
 
-## A `-bin` variant
+1. In each `PKGBUILD`, bump `pkgver` and reset `pkgrel=1`.
+2. Refresh `sha256sums` with `updpkgsums`. The source package takes the tag's
+   source archive, the `-bin` package takes the release tarball. The second
+   checksum is also in the `.sha256` file next to the tarball.
+3. Regenerate each `.SRCINFO` with `makepkg --printsrcinfo > .SRCINFO`. Never
+   edit it by hand, AUR helpers read versions from it.
 
-Each GitHub release carries a prebuilt
-`raven-server-<tag>-x86_64-unknown-linux-gnu.tar.gz` and its `.sha256`. A
-`raven-nest-mcp-bin` package can source that artefact directly (no
-`cargo`/Rust build, just `makedepends=()` + the tarball's checksum). No such
-package has been written yet.
+## Test before publishing
+
+Run this in a copy of the folder, so no build output lands in the repository:
+
+```sh
+makepkg -f                              # the source package compiles the whole server
+namcap PKGBUILD raven-nest-mcp*.pkg.tar.zst   # lint the recipe and the built package
+```
+
+namcap reports `ld-linux-x86-64.so.2` as an unused shared library for both
+packages. That is the program loader and the warning can be ignored.
+
+## Publish to the AUR
+
+Needs the maintainer's AUR account and its SSH key. Once per package:
+
+```sh
+git clone ssh://aur@aur.archlinux.org/raven-nest-mcp.git
+cp PKGBUILD .SRCINFO raven-nest-mcp/
+cd raven-nest-mcp && git add PKGBUILD .SRCINFO && git commit && git push
+```
+
+The same goes for `raven-nest-mcp-bin` with the files from
+`packaging/aur-bin`. The AUR only accepts the branch `master`.
