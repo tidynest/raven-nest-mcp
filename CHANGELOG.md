@@ -7,6 +7,9 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+### Changed
+- `packaging/aur/PKGBUILD` targets 0.5.0.
+
 ## [0.5.0] - 2026-12-04
 
 `msf_exploit` asks a person for a yes before it runs, a scan stops when its
