@@ -1246,10 +1246,11 @@ dependencies = [
 
 [[package]]
 name = "raven-core"
-version = "0.4.4"
+version = "0.5.0"
 dependencies = [
  "ipnet",
  "jiff",
+ "libc",
  "reqwest",
  "rmp-serde",
  "rmpv",
@@ -1267,7 +1268,7 @@ dependencies = [
 
 [[package]]
 name = "raven-report"
-version = "0.4.4"
+version = "0.5.0"
 dependencies = [
  "raven-core",
  "serde",
@@ -1279,7 +1280,7 @@ dependencies = [
 
 [[package]]
 name = "raven-server"
-version = "0.4.4"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "libc",

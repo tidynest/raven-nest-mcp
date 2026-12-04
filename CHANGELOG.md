@@ -7,6 +7,12 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
+`msf_exploit` asks a person for a yes before it runs, a scan stops when its
+call is cancelled or the client disconnects, and the audit log covers
+refused and failed calls. Tool count unchanged at 46.
+
 ### Security
 - Findings, target records, reports and engagement data are written with
   mode `0600` in directories created `0700`, like scan files already were.
@@ -50,6 +56,9 @@ minor versions may carry feature additions and refinements).
   dying, makes the kernel hang up the tool, the children it started and a
   root process behind `sudo`. Before, a cancelled call ran to its timeout
   and a `sudo` scan could not be stopped at all. (#26)
+- A server started with SIGHUP ignored, as under `nohup`, passed that on to
+  its tools, so the children of a cancelled scan kept running. Each tool now
+  starts with the default SIGHUP handling. (#26)
 - Tools in `sudo_tools` run through `sudo -n`, so a missing sudoers rule
   fails at once.
 - `ping_target` runs through the executor like every other tool, so it gets
