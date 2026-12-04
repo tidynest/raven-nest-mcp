@@ -60,7 +60,7 @@ impl FindingStore {
     /// On first run, migrates any legacy `findings.json` found in the parent directory.
     /// Rebuilds the in-memory index by scanning all `.json` files in the directory.
     pub fn new(findings_dir: PathBuf) -> Result<Self, String> {
-        fs::create_dir_all(&findings_dir).map_err(|e| {
+        raven_core::safety::ensure_dir_secure(&findings_dir).map_err(|e| {
             format!(
                 "failed to create findings directory {}: {e}",
                 findings_dir.display()
@@ -133,9 +133,8 @@ impl FindingStore {
         // `.json`, so a leftover `.json.tmp` from a crash is ignored.
         // NOTE: no fsync - rename prevents truncation; surviving power-loss of
         // the last write isn't worth the dir-sync cost for a findings store.
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, json).map_err(|e| format!("disk write failed: {e}"))?;
-        fs::rename(&tmp, &path).map_err(|e| format!("disk rename failed: {e}"))?;
+        raven_core::safety::write_file_atomic_secure(&path, json)
+            .map_err(|e| format!("disk write failed: {e}"))?;
         let fp = fingerprint(
             &finding.tool,
             &finding.target,
@@ -328,7 +327,7 @@ impl FindingStore {
         for finding in &findings {
             let path = findings_dir.join(format!("{}.json", finding.id));
             if let Ok(json) = serde_json::to_string_pretty(finding)
-                && let Err(e) = fs::write(&path, json)
+                && let Err(e) = raven_core::safety::write_file_secure(&path, json)
             {
                 tracing::warn!("migration: failed to write {}: {e}", path.display());
             }
@@ -361,6 +360,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = FindingStore::new(dir.path().join("findings")).unwrap();
         (store, dir)
+    }
+
+    /// The findings directory is 0700 and each finding file 0600 (#35).
+    #[test]
+    fn findings_dir_and_files_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &std::path::Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let (mut store, dir) = test_store();
+        let id = store.insert(make_finding("XSS", Severity::High)).unwrap();
+        let findings_dir = dir.path().join("findings");
+        assert_eq!(mode(&findings_dir), 0o700);
+        assert_eq!(mode(&findings_dir.join(format!("{id}.json"))), 0o600);
     }
 
     #[test]

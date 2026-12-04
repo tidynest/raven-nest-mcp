@@ -1618,16 +1618,16 @@ subprocess is spawned:
 
     See [docs/METASPLOIT.md](METASPLOIT.md).
 
-11. **Audit logging**. Every subprocess the executor ran to completion, and
-    every `http_request`, is appended to `{output_dir}/audit.log` as JSON
-    lines, with the tool, target and credential-redacted arguments. It is
+11. **Audit logging**. One JSON line per call goes to
+    `{output_dir}/audit.log`, with the tool, target, credential-redacted
+    arguments and an `outcome`. It covers every subprocess however it ended,
+    calls refused before launch with the reason, `http_request`, Metasploit
+    calls, and saving or deleting findings and generating reports. It is
     best effort and never blocks the tool call.
 
     ***Not recorded***:
-    - rejected calls,
-    - timed-out runs,
-    - `ping_target`,
-    - Metasploit RPC calls.
+    - an `http_request` that fails before a response,
+    - a call turned away for capacity.
 
 **Read more:**
 [SAFETY.md](SAFETY.md) covers each of these controls in more depth, with the

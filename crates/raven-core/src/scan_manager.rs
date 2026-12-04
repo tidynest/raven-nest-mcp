@@ -21,7 +21,6 @@ use crate::executor;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
-    io::Write,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -105,34 +104,18 @@ fn instant_from_epoch(epoch: u64, now_epoch: u64) -> Instant {
 
 /// Write scan output to `{dir}/{id}.txt` with owner-only permissions.
 fn write_scan_output(dir: &Path, id: &str, content: &str) -> std::io::Result<PathBuf> {
-    use std::os::unix::fs::OpenOptionsExt;
     let _ = crate::safety::ensure_dir_secure(dir);
     let path = dir.join(format!("{id}.txt"));
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&path)
-        .and_then(|mut f| f.write_all(content.as_bytes()))?;
+    crate::safety::write_file_secure(&path, content)?;
     Ok(path)
 }
 
 /// Atomically write scan metadata to `{dir}/{id}.json` (tmp + rename, 0o600).
 /// A crash mid-write leaves only the `.tmp` file, which recovery deletes.
 fn write_scan_meta(dir: &Path, id: &str, meta: &PersistedScan) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
     let _ = crate::safety::ensure_dir_secure(dir);
-    let tmp = dir.join(format!("{id}.json.tmp"));
     let json = serde_json::to_vec(meta).map_err(std::io::Error::other)?;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)
-        .and_then(|mut f| f.write_all(&json))?;
-    std::fs::rename(&tmp, dir.join(format!("{id}.json")))
+    crate::safety::write_file_atomic_secure(dir.join(format!("{id}.json")), json)
 }
 
 /// Internal bookkeeping for a single scan.

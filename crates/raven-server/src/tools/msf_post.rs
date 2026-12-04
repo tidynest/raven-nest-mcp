@@ -1,5 +1,6 @@
 //! Metasploit post-exploitation module execution.
 
+use raven_core::config::RavenConfig;
 use raven_core::msf_client::MsfClient;
 use rmcp::{
     model::{CallToolResult, ContentBlock},
@@ -20,6 +21,7 @@ pub struct MsfPostRequest {
 
 pub async fn run(
     client: &Arc<MsfClient>,
+    config: &RavenConfig,
     req: MsfPostRequest,
 ) -> Result<CallToolResult, rmcp::ErrorData> {
     let mut opts = serde_json::Map::new();
@@ -33,10 +35,12 @@ pub async fn run(
         }
     }
 
-    let result = client
+    let launched = client
         .execute_module("post", &req.module, &opts)
         .await
-        .map_err(crate::error::to_mcp)?;
+        .map_err(crate::error::to_mcp);
+    super::audit_msf_launch(config, "msf_post", None, &req.module, &opts, &launched);
+    let result = launched?;
     let uuid = result
         .get("uuid")
         .and_then(|v| v.as_str())

@@ -46,6 +46,51 @@ pub fn ensure_dir_secure(path: impl AsRef<std::path::Path>) -> std::io::Result<(
         .create(path)
 }
 
+/// Write `data` to `path` with owner-only permissions (0600).
+///
+/// The mode is also forced on the open handle, so a file left behind with a
+/// looser mode by an older version is tightened rather than kept.
+pub fn write_file_secure(
+    path: impl AsRef<std::path::Path>,
+    data: impl AsRef<[u8]>,
+) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    f.write_all(data.as_ref())
+}
+
+/// [`write_file_secure`] to `{path}.tmp`, then rename over `path`.
+///
+/// Rename is atomic within a directory, so a crash or full disk mid-write
+/// leaves only the `.tmp` file and never a truncated `path`.
+pub fn write_file_atomic_secure(
+    path: impl AsRef<std::path::Path>,
+    data: impl AsRef<[u8]>,
+) -> std::io::Result<()> {
+    let path = path.as_ref();
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    write_file_secure(&tmp, data)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Return the mode bits of `path` when group or other have any access to it.
+///
+/// Used at startup to warn about an `output_dir` that already existed with a
+/// looser mode, which [`ensure_dir_secure`] leaves as it is.
+pub fn loose_mode(path: impl AsRef<std::path::Path>) -> Option<u32> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(path).ok()?.permissions().mode() & 0o777;
+    (mode & 0o077 != 0).then_some(mode)
+}
+
 /// Process-wide engagement scope, installed once at startup via [`init_scope`].
 /// When unset (e.g. in unit tests) or disabled, [`validate_target`] applies no
 /// scope gating, preserving the original behaviour.
@@ -953,5 +998,63 @@ mod tests {
         }
         // Over the 253-char DNS length limit.
         assert!(validate_target(&"a".repeat(300)).is_err());
+    }
+
+    fn mode_of(path: &std::path::Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    /// Every directory `ensure_dir_secure` creates on the way down is 0700.
+    #[test]
+    fn ensure_dir_secure_creates_nested_dirs_0700() {
+        let tmp = tempfile::tempdir().unwrap();
+        let leaf = tmp.path().join("engagements").join("acme").join("findings");
+        ensure_dir_secure(&leaf).unwrap();
+        assert_eq!(mode_of(&tmp.path().join("engagements")), 0o700);
+        assert_eq!(mode_of(&leaf), 0o700);
+    }
+
+    /// New files are 0600, and a 0644 file from an older version is tightened.
+    #[test]
+    fn write_file_secure_sets_0600_on_new_and_existing_files() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let fresh = tmp.path().join("fresh.json");
+        write_file_secure(&fresh, "{}").unwrap();
+        assert_eq!(mode_of(&fresh), 0o600);
+
+        let old = tmp.path().join("old.md");
+        std::fs::write(&old, "old").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_file_secure(&old, "new").unwrap();
+        assert_eq!(mode_of(&old), 0o600);
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "new");
+    }
+
+    /// The atomic write lands at 0600 and leaves no `.tmp` behind.
+    #[test]
+    fn write_file_atomic_secure_renames_into_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("abc.json");
+        write_file_atomic_secure(&path, "{\"a\":1}").unwrap();
+        assert_eq!(mode_of(&path), 0o600);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":1}");
+        assert!(!tmp.path().join("abc.json.tmp").exists());
+    }
+
+    /// A directory that already existed at 0755 is reported, 0700 is not.
+    #[test]
+    fn loose_mode_flags_group_or_other_access() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("out");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ensure_dir_secure(&dir).unwrap();
+        assert_eq!(loose_mode(&dir), Some(0o755));
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(loose_mode(&dir), None);
+        assert_eq!(loose_mode(tmp.path().join("missing")), None);
     }
 }

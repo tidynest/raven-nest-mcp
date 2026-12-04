@@ -1,5 +1,6 @@
 //! Metasploit session management - list, interact, stop.
 
+use raven_core::config::RavenConfig;
 use raven_core::msf_client::MsfClient;
 use rmcp::{
     model::{CallToolResult, ContentBlock},
@@ -24,9 +25,24 @@ const BLOCKED_COMMANDS: &[&str] = &[
     "rm ", "del ", "format ", "mkfs ", "dd ", "shutdown", "reboot", "halt", "poweroff", "upload ",
 ];
 
+/// Run one session action and record it in the audit log, command included.
 pub async fn run(
     client: &Arc<MsfClient>,
+    config: &RavenConfig,
     req: MsfSessionsRequest,
+) -> Result<CallToolResult, rmcp::ErrorData> {
+    let result = act(client, &req).await;
+    let args: Vec<String> = std::iter::once(req.action)
+        .chain(req.session_id.map(|sid| format!("SESSION={sid}")))
+        .chain(req.command.map(|cmd| format!("COMMAND={cmd}")))
+        .collect();
+    super::audit_call(config, "msf_sessions", None, &args, None, &result);
+    result
+}
+
+async fn act(
+    client: &Arc<MsfClient>,
+    req: &MsfSessionsRequest,
 ) -> Result<CallToolResult, rmcp::ErrorData> {
     match req.action.as_str() {
         "list" => {

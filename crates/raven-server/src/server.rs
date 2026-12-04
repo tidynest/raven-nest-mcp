@@ -52,11 +52,11 @@ use crate::tools::{
 
 use rmcp::{
     Peer, RoleServer, ServerHandler,
-    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
+    handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters},
     model::{
-        CallToolResult, ContentBlock, ListResourcesResult, PaginatedRequestParams,
-        ReadResourceRequestParams, ReadResourceResponse, RequestMetaObject, ServerCapabilities,
-        ServerConfig,
+        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, JsonObject,
+        ListResourcesResult, PaginatedRequestParams, ReadResourceRequestParams,
+        ReadResourceResponse, RequestMetaObject, ServerCapabilities, ServerConfig,
     },
     service::RequestContext,
     tool, tool_handler, tool_router,
@@ -74,7 +74,6 @@ pub const TOOL_COUNT: usize = 46;
 #[derive(Clone)]
 pub struct RavenServer {
     config: std::sync::Arc<raven_core::config::RavenConfig>,
-    #[allow(dead_code)]
     tool_router: ToolRouter<Self>,
     pub scan_manager: raven_core::scan_manager::ScanManager,
     finding_store: std::sync::Arc<std::sync::RwLock<raven_report::store::FindingStore>>,
@@ -105,6 +104,14 @@ impl RavenServer {
         let scan_manager =
             raven_core::scan_manager::ScanManager::new(std::sync::Arc::clone(&config));
         let _ = raven_core::safety::ensure_dir_secure(&config.execution.output_dir);
+        // ensure_dir_secure leaves an existing directory's mode alone.
+        if let Some(mode) = raven_core::safety::loose_mode(&config.execution.output_dir) {
+            tracing::warn!(
+                "output_dir {} has mode {mode:o}, so other local users may reach findings, \
+                 reports and scan output; run chmod 700 on it",
+                config.execution.output_dir
+            );
+        }
         let findings_dir = std::path::PathBuf::from(&config.execution.output_dir).join("findings");
         let finding_store = std::sync::Arc::new(std::sync::RwLock::new(
             raven_report::store::FindingStore::new(findings_dir)
@@ -172,6 +179,23 @@ impl RavenServer {
                 None,
             )
         })
+    }
+
+    /// Record a refused call in the audit log, with the reason. Any other
+    /// error is left to the code that ran the call, which records it there.
+    fn audit_refusal(&self, tool: &str, target: Option<&str>, err: &rmcp::ErrorData) {
+        if crate::error::is_refusal(err) {
+            raven_core::audit::record(
+                &self.config,
+                &raven_core::audit::AuditEntry {
+                    tool,
+                    target,
+                    outcome: raven_core::audit::Outcome::Rejected,
+                    reason: Some(err.message.to_string()),
+                    ..Default::default()
+                },
+            );
+        }
     }
 
     /// Apply budget enforcement to a tool result: measure, truncate, append status, record.
@@ -782,7 +806,9 @@ impl RavenServer {
         &self,
         Parameters(req): Parameters<MsfSearchRequest>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        self.wrap_result(crate::tools::msf_search::run(self.require_msf()?, req).await)
+        self.wrap_result(
+            crate::tools::msf_search::run(self.require_msf()?, &self.config, req).await,
+        )
     }
 
     #[tool(
@@ -797,7 +823,9 @@ impl RavenServer {
         &self,
         Parameters(req): Parameters<MsfModuleInfoRequest>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        self.wrap_result(crate::tools::msf_module_info::run(self.require_msf()?, req).await)
+        self.wrap_result(
+            crate::tools::msf_module_info::run(self.require_msf()?, &self.config, req).await,
+        )
     }
 
     #[tool(
@@ -821,7 +849,9 @@ impl RavenServer {
         &self,
         Parameters(req): Parameters<MsfAuxiliaryRequest>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        self.wrap_result(crate::tools::msf_auxiliary::run(self.require_msf()?, req).await)
+        self.wrap_result(
+            crate::tools::msf_auxiliary::run(self.require_msf()?, &self.config, req).await,
+        )
     }
 
     #[tool(
@@ -832,7 +862,9 @@ impl RavenServer {
         &self,
         Parameters(req): Parameters<MsfSessionsRequest>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        self.wrap_result(crate::tools::msf_sessions::run(self.require_msf()?, req).await)
+        self.wrap_result(
+            crate::tools::msf_sessions::run(self.require_msf()?, &self.config, req).await,
+        )
     }
 
     #[tool(
@@ -843,7 +875,7 @@ impl RavenServer {
         &self,
         Parameters(req): Parameters<MsfPostRequest>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        self.wrap_result(crate::tools::msf_post::run(self.require_msf()?, req).await)
+        self.wrap_result(crate::tools::msf_post::run(self.require_msf()?, &self.config, req).await)
     }
 
     // ── Background scan management ───────────────────────────────────
@@ -930,10 +962,22 @@ impl RavenServer {
         &self,
         Parameters(req): Parameters<SaveFindingRequest>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        self.wrap_result_ungated(crate::tools::findings::save_finding(
-            &self.finding_store,
-            req,
-        ))
+        let (target, severity, title) =
+            (req.target.clone(), req.severity.clone(), req.title.clone());
+        let result = crate::tools::findings::save_finding(&self.finding_store, req);
+        let args: Vec<String> = structured_str(&result, "finding_id")
+            .into_iter()
+            .chain([severity, title])
+            .collect();
+        crate::tools::audit_call(
+            &self.config,
+            "save_finding",
+            Some(&target),
+            &args,
+            None,
+            &result,
+        );
+        self.wrap_result_ungated(result)
     }
 
     #[tool(
@@ -992,10 +1036,10 @@ impl RavenServer {
         &self,
         Parameters(req): Parameters<FindingIdRequest>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        self.wrap_result_ungated(crate::tools::findings::delete_finding(
-            &self.finding_store,
-            req,
-        ))
+        let args = [req.finding_id.clone()];
+        let result = crate::tools::findings::delete_finding(&self.finding_store, req);
+        crate::tools::audit_call(&self.config, "delete_finding", None, &args, None, &result);
+        self.wrap_result_ungated(result)
     }
 
     #[tool(
@@ -1010,10 +1054,13 @@ impl RavenServer {
         &self,
         Parameters(req): Parameters<GenerateReportRequest>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        self.wrap_result_ungated(crate::tools::findings::generate_report(
-            &self.finding_store,
-            req,
-        ))
+        let format = req.format.clone().unwrap_or_else(|| "markdown".into());
+        let result = crate::tools::findings::generate_report(&self.finding_store, req);
+        let args: Vec<String> = std::iter::once(format)
+            .chain(structured_str(&result, "path"))
+            .collect();
+        crate::tools::audit_call(&self.config, "generate_report", None, &args, None, &result);
+        self.wrap_result_ungated(result)
     }
 
     // ── Engagement scoping ───────────────────────────────────────────
@@ -1159,6 +1206,45 @@ impl ServerHandler for RavenServer {
         crate::tools::resources::read(&request.uri, &self.finding_store, &self.scan_manager)
             .map(Into::into)
     }
+
+    /// Route a tool call and record a refusal in the audit log.
+    ///
+    /// Every call passes here, so a call turned away before anything ran, such
+    /// as an out-of-scope target, a tool missing from the allowlist, a gate
+    /// that is off or arguments that do not parse, is recorded once in this
+    /// place with the MCP tool name, the target and the reason, instead of in
+    /// each handler.
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, rmcp::ErrorData> {
+        let tool = request.name.clone();
+        let target = request_target(request.arguments.as_ref());
+        let result = self
+            .tool_router
+            .call(ToolCallContext::new(self, request, context))
+            .await;
+        if let Err(err) = &result {
+            self.audit_refusal(&tool, target.as_deref(), err);
+        }
+        result
+    }
+}
+
+/// The target a tool call names, for the audit line of a refusal: `target`,
+/// or `url` for sqlmap and `http_request`.
+fn request_target(args: Option<&JsonObject>) -> Option<String> {
+    let args = args?;
+    let value = args.get("target").or_else(|| args.get("url"))?;
+    value.as_str().map(str::to_owned)
+}
+
+/// A string field of a successful result's structured content, such as the
+/// new finding's ID or the report path.
+fn structured_str(result: &Result<CallToolResult, rmcp::ErrorData>, key: &str) -> Option<String> {
+    let structured = result.as_ref().ok()?.structured_content.as_ref()?;
+    structured.get(key)?.as_str().map(str::to_owned)
 }
 
 /// Instructions sent to the MCP client on connection, guiding tool usage order
@@ -1304,5 +1390,130 @@ mod tests {
             .filter(|n| !listed.contains(&n.as_str()))
             .collect();
         assert!(missing.is_empty(), "no Tool Timing entry for {missing:?}");
+    }
+
+    // --- audit log ---
+
+    /// Drives the real dispatch path, `call_tool`, over an in-memory pipe with
+    /// raw JSON-RPC lines. Both calls are refused before any process starts.
+    #[tokio::test]
+    async fn a_refused_call_is_audited_once_at_dispatch() {
+        use rmcp::ServiceExt;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = raven_core::config::RavenConfig::default();
+        config.execution.output_dir = dir.path().to_string_lossy().into_owned();
+        config.safety.allowed_tools.retain(|t| t != "ping");
+        let (client, server_io) = tokio::io::duplex(64 * 1024);
+        let server = tokio::spawn(async move {
+            let running = RavenServer::new(config).serve(server_io).await.unwrap();
+            let _ = running.waiting().await;
+        });
+
+        let (read, mut write) = tokio::io::split(client);
+        let mut lines = tokio::io::BufReader::new(read).lines();
+        let messages = [
+            serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "capabilities": {},
+                "clientInfo": {"name": "audit-test", "version": "0"}}}),
+            serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            // Shell metacharacter: refused by target validation.
+            serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": "ping_target", "arguments": {"target": "127.0.0.1;id"}}}),
+            // ping is off the allowlist: refused by the executor's gate.
+            serde_json::json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {"name": "ping_target", "arguments": {"target": "127.0.0.1"}}}),
+        ];
+        for msg in messages {
+            write
+                .write_all(format!("{msg}\n").as_bytes())
+                .await
+                .unwrap();
+        }
+        let mut answered = 0;
+        while answered < 3 {
+            let line = lines.next_line().await.unwrap().expect("server replies");
+            let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+            if reply.get("id").is_some() {
+                answered += 1;
+            }
+        }
+        server.abort();
+
+        let log = crate::tools::audit_lines(dir.path());
+        assert_eq!(log.len(), 2, "one line per refusal: {log:?}");
+        for entry in &log {
+            assert_eq!(entry["tool"], "ping_target");
+            assert_eq!(entry["outcome"], "rejected");
+            assert_eq!(entry["success"], false);
+        }
+        assert_eq!(log[0]["target"], "127.0.0.1;id");
+        assert!(
+            log[0]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("invalid target")
+        );
+        assert_eq!(log[1]["target"], "127.0.0.1");
+        assert!(
+            log[1]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("tool not allowed: ping")
+        );
+    }
+
+    #[test]
+    fn findings_changes_and_reports_are_audited() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = server_with_budget(dir.path(), 0);
+        let req = SaveFindingRequest {
+            title: "XSS".into(),
+            severity: "high".into(),
+            description: "test".into(),
+            target: "192.168.1.1".into(),
+            tool: "nuclei".into(),
+            evidence: Some("password=hunter2".into()),
+            remediation: None,
+            cvss: None,
+            cve: None,
+            owasp_category: None,
+            scan_id: None,
+        };
+        let saved = server.save_finding(Parameters(req)).unwrap();
+        let id = saved.structured_content.unwrap()["finding_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        server
+            .delete_finding(Parameters(crate::tools::findings::FindingIdRequest {
+                finding_id: id.clone(),
+            }))
+            .unwrap();
+        server
+            .generate_report(Parameters(crate::tools::findings::GenerateReportRequest {
+                title: None,
+                format: Some("json".into()),
+            }))
+            .unwrap();
+        // A refusal is left to the dispatch hook, so the handler writes nothing.
+        let refused =
+            server.generate_report(Parameters(crate::tools::findings::GenerateReportRequest {
+                title: None,
+                format: Some("pdf".into()),
+            }));
+        assert!(refused.is_err());
+
+        let log = crate::tools::audit_lines(dir.path());
+        let tools: Vec<&str> = log.iter().map(|e| e["tool"].as_str().unwrap()).collect();
+        assert_eq!(tools, ["save_finding", "delete_finding", "generate_report"]);
+        assert!(log.iter().all(|e| e["outcome"] == "completed"));
+        assert_eq!(log[0]["args"], serde_json::json!([id, "high", "XSS"]));
+        assert_eq!(log[0]["target"], "192.168.1.1");
+        assert_eq!(log[1]["args"], serde_json::json!([id]));
+        assert_eq!(log[2]["args"][0], "json");
+        // Evidence is never written to the log.
+        assert!(!log.iter().any(|e| e.to_string().contains("hunter2")));
     }
 }

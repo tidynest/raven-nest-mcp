@@ -7,12 +7,31 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+### Security
+- Findings, target records, reports and engagement data are written with
+  mode `0600` in directories created `0700`, like scan files already were.
+  Before, `findings/` and `targets/` were `0755` and reports `0644`. The
+  server warns at startup when `output_dir` is open to group or other. (#35)
+
 ### Added
 - `[scope] resolve = true` looks up each allowed hostname and refuses it
   if any address is in `denied_cidrs`, or outside `allowed_cidrs` when that
   list is set, so `meta.example.com` pointing at `169.254.169.254` no longer
   gets through.
   Off by default. A failed lookup refuses. (#31)
+
+### Fixed
+- `ping_target` runs through the executor like every other tool, so it gets
+  the launch cooldowns, the parallel-execution limit, proxy settings, the
+  quality check and a line in the audit log. It used to start `ping`
+  itself. (#25)
+- The audit log covers calls refused before launch, with the reason, runs
+  that timed out, failed to start or were cancelled, every Metasploit call
+  with its module, target, redacted options and job ID, and saving or
+  deleting findings and generating reports. Each line gains `outcome`,
+  `target`, `reason` and `job_id`, and `quality` is `null` when nothing
+  ran. Existing keys keep their names. Arguments containing `key=` or
+  `cookie=` are now redacted. (#24)
 
 ## [0.4.4] - 2026-12-04
 

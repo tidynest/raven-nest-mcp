@@ -169,7 +169,7 @@ container.
 | **Off until you turn it on** | The engagement scope. Metasploit. NetExec. trufflehog's live verification of found secrets. Running any tool through `sudo`. |
 | **Needs a second call** | `msf_exploit`. The first call returns the plan and runs nothing. A second call with the same module, target, port and payload runs it. |
 | **Capped** | sqlmap level and risk, hydra parallel tasks, masscan packet rate and john run time. The model can ask for less and never more. |
-| **Written to the audit log** | Every subprocess the server ran to completion, and every `http_request`, with tool, arguments, exit code, duration and whether `sudo` was used. Credential values are redacted. |
+| **Written to the audit log** | Every subprocess the server started and how it ended, including timeouts and cancelled runs. Every call refused before launch, with the reason. Every `http_request` that got a response, every Metasploit call, and saving or deleting findings and generating reports. Credential values are redacted. |
 
 **Four things a sceptical reader should know before trusting that table:**
 
@@ -179,8 +179,11 @@ container.
 2. **The second call for an exploit is not human approval**. ***The same
    model makes both calls***. It forces the plan into the open, and your MCP
    client's own approval prompt is what puts a person in the loop.
-3. **The audit log has gaps**. Rejected calls, timed-out runs, `ping_target`
-   and Metasploit RPC calls are ***not in it today***.
+3. **The audit log is an ordinary file**. The user that runs the server
+   ***can edit it***, so ship it somewhere else if you need a tamper-evident
+   record. An `http_request` that fails before a response and a call turned
+   away for capacity are not in it. See
+   [docs/SAFETY.md](docs/SAFETY.md#audit-log).
 4. **In version 0.4.2 and earlier, a config that fails to load is skipped**.
    If the file in `RAVEN_CONFIG` is missing or broken, those versions warn on
    stderr and start on the next config they find, which can mean ***built-in
