@@ -7,6 +7,12 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+### Security
+- Findings, target records, reports and engagement data are written with
+  mode `0600` in directories created `0700`, like scan files already were.
+  Before, `findings/` and `targets/` were `0755` and reports `0644`. The
+  server warns at startup when `output_dir` is open to group or other. (#35)
+
 ### Fixed
 - `ping_target` runs through the executor like every other tool, so it gets
   the launch cooldowns, the parallel-execution limit, proxy settings, the

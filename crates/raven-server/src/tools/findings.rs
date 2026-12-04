@@ -288,7 +288,7 @@ pub fn generate_report(
     // Write into the active engagement's directory (default store -> output_dir).
     let path = store.base_dir().join(&filename);
 
-    if let Err(e) = std::fs::write(&path, &report) {
+    if let Err(e) = raven_core::safety::write_file_secure(&path, &report) {
         tracing::warn!("failed to write report: {e}");
         // Markdown keeps the legacy behavior of returning the body so the
         // operator still receives the report; other formats can be large and

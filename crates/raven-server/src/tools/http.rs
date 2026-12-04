@@ -273,21 +273,10 @@ pub async fn run(
             "cookies": cookies_line,
             "timestamp": raven_core::time::Timestamp::now().to_rfc3339()
         });
-        use std::os::unix::fs::OpenOptionsExt;
-        let _ = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&cookie_file)
-            .and_then(|mut f| {
-                use std::io::Write;
-                f.write_all(
-                    serde_json::to_string_pretty(&data)
-                        .unwrap_or_default()
-                        .as_bytes(),
-                )
-            });
+        let _ = raven_core::safety::write_file_secure(
+            &cookie_file,
+            serde_json::to_string_pretty(&data).unwrap_or_default(),
+        );
     }
 
     Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
