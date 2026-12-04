@@ -380,12 +380,64 @@ If a binary carries the `NET_RAW` file capability, it needs neither root nor
 
 ```toml
 [safety]
+sudo_tools = []
 raw_socket_tools = ["nmap", "masscan"]
 ```
 
 The setting ***grants nothing***. It only tells the server not to refuse. A
 tool listed here without the capability fails when it runs. The container
 image is set up this way, see [INSTALL.md](INSTALL.md#4-nmap-and-masscan-in-the-image).
+
+This is ***the narrower of the two routes***. A sudoers rule for nmap or
+masscan lets the caller run the tool as root with any arguments, and both
+can write files and nmap can run scripts. A capability gives the tool one
+privilege, the raw socket, and nothing else.
+
+**Setting it up on your own machine:**
+
+1. **Create a group for the people allowed to scan**, and add the user that
+   runs the server. Log out and back in afterwards, or the group does not
+   apply and the tools answer "permission denied":
+
+```bash
+sudo groupadd --system ravenscan
+sudo usermod -aG ravenscan "$USER"
+```
+
+2. **Limit the binaries to that group, then grant the capability**. Without
+   the group, every local user could open raw sockets through them. `chown`
+   clears capabilities, so `setcap` comes last:
+
+```bash
+sudo chown root:ravenscan /usr/bin/nmap /usr/bin/masscan
+sudo chmod 750 /usr/bin/nmap /usr/bin/masscan
+sudo setcap cap_net_raw+ep /usr/bin/nmap
+sudo setcap cap_net_raw+ep /usr/bin/masscan
+```
+
+3. **Set the two config lines above**, and remove the sudoers rule if you
+   installed one: `sudo rm /etc/sudoers.d/raven-nest`.
+
+4. **Verify**, in a shell started after the new login:
+
+```bash
+getcap /usr/bin/nmap /usr/bin/masscan   # cap_net_raw=ep for both
+nmap --privileged -O 127.0.0.1          # OS detection without root
+```
+
+**Good to know:**
+- **nmap has to be told**. It checks its user ID, not its capabilities, and
+  refuses `-O` for anyone but root. The server adds `--privileged` to the
+  `os` scan when nmap is in `raw_socket_tools` and not in `sudo_tools`. The
+  other scan types run without it, as connect scans.
+- **A package upgrade undoes step 2**. It replaces the binaries, which
+  resets the owner, the mode and the capability. On Arch Linux,
+  `config/pacman-raven-nest-caps.hook` puts them back after every nmap or
+  masscan upgrade. The install command is at the top of that file. On other
+  distributions, rerun step 2 after an upgrade.
+- **Paths differ**. On Kali and Debian the real nmap binary is
+  `/usr/lib/nmap/nmap`, and `/usr/bin/nmap` is a wrapper script that cannot
+  hold a capability.
 
 ### `[scope]` - Engagement Authorisation
 
