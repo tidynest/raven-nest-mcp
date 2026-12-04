@@ -7,6 +7,12 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
+`msf_exploit` asks a person for a yes before it runs, a scan stops when its
+call is cancelled or the client disconnects, and the audit log covers
+refused and failed calls. Tool count unchanged at 46.
+
 ### Security
 - Findings, target records, reports and engagement data are written with
   mode `0600` in directories created `0700`, like scan files already were.
