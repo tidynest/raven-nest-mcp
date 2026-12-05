@@ -163,6 +163,31 @@ pub(crate) fn audit_call<T>(
     );
 }
 
+/// Option names a Metasploit handler sets from its own validated parameters.
+/// `RHOST` is Metasploit's alias for `RHOSTS`.
+pub(crate) const MSF_TARGET_OPTIONS: [&str; 3] = ["RHOSTS", "RHOST", "RPORT"];
+
+/// Refuse an `options` entry that would replace a value the handler sets.
+///
+/// Metasploit matches option names without regard to case, so `rhosts` names
+/// the same option as `RHOSTS`. A name with a space in it is refused too: the
+/// console's `set` reads the first word as the name and the rest as the value.
+pub(crate) fn refuse_reserved_options(
+    options: Option<&std::collections::HashMap<String, String>>,
+    reserved: &[&str],
+) -> Result<(), rmcp::ErrorData> {
+    let taken = |k: &&String| {
+        k.contains(char::is_whitespace) || reserved.iter().any(|r| r.eq_ignore_ascii_case(k))
+    };
+    match options.into_iter().flatten().map(|(k, _)| k).find(taken) {
+        Some(k) => Err(rmcp::ErrorData::invalid_params(
+            format!("option {k:?} cannot be passed in `options`, use the tool's own parameter"),
+            None,
+        )),
+        None => Ok(()),
+    }
+}
+
 /// A Metasploit module call as audit arguments: the module path, then each
 /// option as `KEY=VALUE`, so a credential option is redacted like `pass=` in
 /// a subprocess argument.

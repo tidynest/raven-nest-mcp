@@ -376,14 +376,17 @@ Setup is in [METASPLOIT.md](METASPLOIT.md).
   enabled and the password is `changeme`. The password is redacted from error
   messages.
 - **Target validation and scope** apply to `msf_exploit` and `msf_auxiliary`.
-  Extra options ***cannot override `RHOSTS`***.
+  Extra options ***cannot set the target***. A call that names `RHOSTS`,
+  `RHOST` or `RPORT` in `options` is refused, whatever the letter case, and
+  `msf_exploit` refuses `PAYLOAD`, `LHOST` and `LPORT` there too.
 - **Module blocklist**. `blocked_modules` matches whole path segments, so
   `exploit/foo` blocks `exploit/foo` and `exploit/foo/bar` and leaves
   `exploit/foobar` alone. The list is ***empty by default***, so nothing is
   blocked until you add entries.
 - **Approval before an exploit**. With a client that supports MCP
   elicitation, `msf_exploit` asks the person for a yes and runs only on an
-  explicit approval. Otherwise the first call returns the plan and ***runs
+  explicit approval. The prompt lists every value the request sends to
+  Metasploit, each entry in `options` included. Otherwise the first call returns the plan and ***runs
   nothing***, and a second call with every parameter unchanged runs it, if it
   comes within two minutes. After that the call counts as a first call
   again.

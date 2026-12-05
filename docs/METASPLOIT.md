@@ -72,7 +72,7 @@ The entire section is ***commented out by default***.
 | `max_search_results` | usize | `20` | Maximum modules returned by `msf_search`. |
 | `max_concurrent_exploits` | usize | `1` | Maximum simultaneous exploit executions. |
 | `blocked_modules` | string[] | `[]` | Path-boundary patterns -- blocks exact matches, prefix matches (e.g. `exploit/windows/` blocks all Windows exploits), and path-segment matches. |
-| `require_confirmation` | bool | `true` | Require double-call confirmation before exploit execution. |
+| `require_confirmation` | bool | `true` | Require approval before exploit execution: an elicitation prompt where the client supports it, a second identical call otherwise. |
 
 ### Example: Restrictive Setup
 
@@ -213,6 +213,8 @@ CONFIRM EXPLOIT:
   Target: 10.0.0.5
   Port: 8080
   Payload: java/shell_reverse_tcp
+  LHOST: 10.0.0.1
+  LPORT: 4444
 Call msf_exploit again with identical parameters to execute.
 ```
 
@@ -236,8 +238,14 @@ After polling, the handler checks for any new sessions and reports them. It
 shows up to 3.
 
 **Notes:**
-- **The `options` map cannot override `RHOSTS`**. The validated `target`
-  parameter is ***always used***.
+- **The `options` map cannot set `RHOSTS`, `RHOST`, `RPORT`, `PAYLOAD`,
+  `LHOST` or `LPORT`**. Those come from the tool's own parameters. A request
+  that names one of them in `options` is ***refused before anything is asked
+  or run***. The check ignores letter case, as Metasploit does, so `rhosts`
+  is refused too. An option name with a space in it is refused as well.
+- **Each entry in `options` is listed in the plan** as
+  `Option "NAME" = "value"`, in the approval prompt and in the fallback
+  confirmation.
 - **The confirmation hash covers every parameter**: `module`, `target`,
   `port`, `payload`, `lhost`, `lport` and each key and value in `options`.
   Changing any of them between the two calls ***asks for a fresh
@@ -278,8 +286,10 @@ The handler polls with exponential backoff, from 2s to 16s and for ***up to
 10 attempts***.
 
 **Note:**
-The `options` map ***cannot override `RHOSTS`***. The validated `target`
-parameter is always used.
+The `options` map ***cannot set `RHOSTS`, `RHOST` or `RPORT`***. A request
+that names one of them there is refused, whatever the letter case, and so is
+an option name with a space in it. The validated `target` parameter is always
+used.
 
 ---
 
@@ -432,13 +442,20 @@ all run nothing, and the reason is shown to the operator. The person at the
 client answers, not the model, so on this path it ***is a human approval
 step***. raven-nest-client answers these prompts from the terminal.
 
+**The plan lists every value the request sends to Metasploit**: the module,
+the target, then the port, payload, LHOST and LPORT where given, and each
+entry in `options`. Two things are not in it. A payload left out of the
+request is chosen by Metasploit, and the module's own defaults for options
+the request does not set stay as they are. Use `msf_module_info` to see
+those.
+
 **A client that does not announce elicitation** falls back to a two-call
 gate:
 
 1. **The first call stores a pending confirmation**. The handler hashes the
    whole request, every parameter including `lhost`, `lport` and
-   `options`, and stores the hash. It returns a confirmation prompt showing ***exactly what will
-   be executed***.
+   `options`, and stores the hash. It returns a confirmation prompt with
+   ***the same plan the elicitation prompt shows***.
 2. **The second call runs the exploit** if the hash matches the pending
    confirmation and the first call was made less than two minutes ago. The
    pending hash is then cleared.
@@ -525,9 +542,12 @@ max_concurrent_exploits = 1
   - a prefix with a `/` separator,
   - a trailing-slash prefix.
 - **Confirmation gate**. Keep `require_confirmation = true` for any
-  LLM-driven workflow. It makes the model state the plan before anything
-  runs. It is ***not a human approval step***, because the same caller makes
-  both calls. Use your MCP client's approval prompt for that.
+  LLM-driven workflow. With a client that supports MCP elicitation, the
+  operator approves each exploit and the prompt lists every value the
+  request sends to Metasploit. Without elicitation the same caller makes
+  both calls, so there it is ***not a human approval step***. It only makes
+  the model state the plan before anything runs. Use your MCP client's
+  approval prompt for that case.
 - **Session isolation**. The command blocklist prevents destructive
   operations in sessions, but it is ***not a sandbox***. An attacker with
   shell access can bypass prefix-based filtering. Treat sessions as
