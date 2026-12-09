@@ -155,7 +155,7 @@ re-read as flags***:
 ### File path confinement
 
 These paths are confined:
-- wordlists for hydra, john, feroxbuster and ffuf,
+- wordlists for hydra, john, feroxbuster, ffuf and dnsx,
 - the john hash file,
 - the directory that gitleaks or trufflehog scans.
 

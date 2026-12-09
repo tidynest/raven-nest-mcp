@@ -17,6 +17,16 @@ minor versions may carry feature additions and refinements).
 - `packaging/aur/PKGBUILD` targets 0.5.0.
 - Both AUR recipes depend on `libgcc` in place of `gcc-libs`. Arch split
   `gcc-libs` up and the server only links `libgcc_s`.
+- `run_dnsx` takes an optional `wordlist` and asks the system's resolvers.
+
+### Fixed
+- `run_dnsx` resolves the name it is given. It passed the name with `-d`,
+  which dnsx only takes for brute force and refuses without a wordlist, so
+  every call failed. Without a wordlist the name now goes in with `-l`;
+  with one, `-d` and `-w` brute-force subdomains of it. dnsx also ignored
+  `/etc/resolv.conf` and asked public resolvers, so names in an internal
+  zone never resolved. The server now passes the system's resolvers with
+  `-r`.
 
 ## [0.5.0] - 2026-12-04
 

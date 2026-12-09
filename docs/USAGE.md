@@ -779,7 +779,12 @@ Output is parsed into compact per-URL lines.
 Fast DNS resolver and record toolkit.
 
 It resolves A and AAAA, and queries record types such as MX, NS, TXT and
-CNAME.
+CNAME. Given a wordlist, it tries each word as a subdomain of the target
+instead.
+
+dnsx asks the resolvers in the server's `/etc/resolv.conf`, the same ones
+the scope check uses. On its own dnsx would ask public resolvers, which
+cannot see an internal zone and would learn every name you look up.
 
 Output is parsed into record lines.
 
@@ -787,6 +792,7 @@ Output is parsed into record lines.
 |-----------|------|----------|-------------|
 | `target` | string | yes | Domain to resolve |
 | `scan_type` | string | no | `resolve` (default), `records`, `recon` |
+| `wordlist` | string | no | Words to try as subdomains of `target`. Must exist under `/usr/share/`, `/usr/lib/` or the output directory. Leave it out to resolve `target` itself. |
 | `timeout_secs` | integer | no | Timeout in seconds |
 
 #### `run_enum4linux_ng`
