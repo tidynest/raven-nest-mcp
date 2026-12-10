@@ -710,11 +710,18 @@ Output is parsed to extract discovered open ports.
 | `target` | string | yes | IP, hostname, or CIDR range (e.g. `10.0.0.0/24`) |
 | `ports` | string | yes | Port spec (e.g. `80,443` or `0-65535`) |
 | `rate` | integer | no | Packets/sec (clamped to `masscan_max_rate` config, default 100) |
+| `interface` | string | no | Interface to send from, e.g. `eth0`. 1 to 15 letters, digits, `.`, `_` or `-`, not starting with `-`. Default: the one with the default route |
+| `router_mac` | string | no | MAC of the next hop, six hex pairs split by `:` or `-`. Skips the ARP lookup of the router |
+
+**On a network with no router**, such as a Docker `--internal` network,
+masscan finds no default interface and no gateway to ARP. Pass `interface`,
+and the target's own MAC as `router_mac`. Every frame then goes to that
+MAC, so only that host can answer: scan one host per call there.
 
 > **Limitation:**
-> masscan uses raw SYN packets that bypass the kernel TCP stack. It
-> ***cannot scan localhost*** at `127.0.0.1`, or Docker bridge IPs in
-> `172.17.x.x`.
+> masscan uses raw SYN packets that bypass the kernel TCP stack. Run on the
+> host, it ***cannot scan localhost*** at `127.0.0.1`, or Docker bridge IPs
+> in `172.17.x.x`.
 >
 > **Why:**
 > The kernel short-circuits loopback traffic, and Docker's iptables NAT
@@ -779,7 +786,12 @@ Output is parsed into compact per-URL lines.
 Fast DNS resolver and record toolkit.
 
 It resolves A and AAAA, and queries record types such as MX, NS, TXT and
-CNAME.
+CNAME. Given a wordlist, it tries each word as a subdomain of the target
+instead.
+
+dnsx asks the resolvers in the server's `/etc/resolv.conf`, the same ones
+the scope check uses. On its own dnsx would ask public resolvers, which
+cannot see an internal zone and would learn every name you look up.
 
 Output is parsed into record lines.
 
@@ -787,6 +799,7 @@ Output is parsed into record lines.
 |-----------|------|----------|-------------|
 | `target` | string | yes | Domain to resolve |
 | `scan_type` | string | no | `resolve` (default), `records`, `recon` |
+| `wordlist` | string | no | Words to try as subdomains of `target`. Must exist under `/usr/share/`, `/usr/lib/` or the output directory. Leave it out to resolve `target` itself. |
 | `timeout_secs` | integer | no | Timeout in seconds |
 
 #### `run_enum4linux_ng`
@@ -1068,8 +1081,20 @@ Secret values are redacted by default and never echoed in the summary. Only
 the rule id and `file:line` are returned, plus the short commit in history
 mode.
 
-Exit code 1, which means secrets were found, is treated as success and not
-as an error.
+Exit code 1 with secrets in the report is a success. gitleaks also exits 1
+when the scan itself failed, with an empty report, and the call then
+returns an error that carries gitleaks' own message.
+
+**History mode needs `git`**, which the image ships.
+The repo must also belong to the user the server runs as, uid 10001 in the
+image, or git refuses it for dubious ownership and the call fails. Change
+the owner with `chown -R`. Marking every directory safe with
+`safe.directory '*'` switches that check off for all repos.
+
+**The scanned repo's own config cannot run commands.** History mode passes
+`--no-textconv`, `--no-ext-diff` and `--no-show-signature` to `git log`, so
+a textconv driver, an external diff or a `gpg.program` set in the repo's
+`.git/config` is ignored.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

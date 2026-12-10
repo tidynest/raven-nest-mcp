@@ -146,6 +146,8 @@ re-read as flags***:
 | Field | Rule |
 |-------|------|
 | nmap and masscan `ports` | digits, commas and hyphens only |
+| masscan `interface` | 1 to 15 letters, digits, `.`, `_` or `-`, no leading `-` |
+| masscan `router_mac` | six hex pairs split by `:` or `-` |
 | hydra `service` | lowercase letters, digits and hyphens |
 | hydra `form_params` | no leading `-`, no control characters |
 | sqlmap `technique` | a subset of `BEUSTQ` |
@@ -155,7 +157,7 @@ re-read as flags***:
 ### File path confinement
 
 These paths are confined:
-- wordlists for hydra, john, feroxbuster and ffuf,
+- wordlists for hydra, john, feroxbuster, ffuf and dnsx,
 - the john hash file,
 - the directory that gitleaks or trufflehog scans.
 
@@ -168,6 +170,13 @@ Paths containing `..` are rejected.
 
 A wordlist or hash file that does not exist is ***refused before launch***,
 with an error that names the missing path.
+
+**A repo scanned by gitleaks cannot run commands.** A `.git` pulled from a
+target's web server is written by the target. In history mode gitleaks runs
+`git log -p`, which obeys the repo's own `.git/config`, where a textconv
+driver, an external diff or a `gpg.program` runs any command. The server
+switches all three off with `--no-textconv`, `--no-ext-diff` and
+`--no-show-signature`.
 
 ### Timeouts and process limits
 
