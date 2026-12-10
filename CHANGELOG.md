@@ -15,6 +15,9 @@ minor versions may carry feature additions and refinements).
   server is written by the target. The scan now passes `--no-textconv`,
   `--no-ext-diff` and `--no-show-signature`. This affected installs with
   `git` on the host; the image had no `git` before this release.
+- serde_json goes from 1.0.149 to 1.0.157 for RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650 and RUSTSEC-2026-0659. The second could overflow the
+  stack while parsing untrusted JSON.
 
 ### Added
 - `run_masscan` takes an optional `interface` and `router_mac`, passed as
