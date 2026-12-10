@@ -146,6 +146,8 @@ re-read as flags***:
 | Field | Rule |
 |-------|------|
 | nmap and masscan `ports` | digits, commas and hyphens only |
+| masscan `interface` | 1 to 15 letters, digits, `.`, `_` or `-`, no leading `-` |
+| masscan `router_mac` | six hex pairs split by `:` or `-` |
 | hydra `service` | lowercase letters, digits and hyphens |
 | hydra `form_params` | no leading `-`, no control characters |
 | sqlmap `technique` | a subset of `BEUSTQ` |

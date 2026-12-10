@@ -710,11 +710,18 @@ Output is parsed to extract discovered open ports.
 | `target` | string | yes | IP, hostname, or CIDR range (e.g. `10.0.0.0/24`) |
 | `ports` | string | yes | Port spec (e.g. `80,443` or `0-65535`) |
 | `rate` | integer | no | Packets/sec (clamped to `masscan_max_rate` config, default 100) |
+| `interface` | string | no | Interface to send from, e.g. `eth0`. 1 to 15 letters, digits, `.`, `_` or `-`, not starting with `-`. Default: the one with the default route |
+| `router_mac` | string | no | MAC of the next hop, six hex pairs split by `:` or `-`. Skips the ARP lookup of the router |
+
+**On a network with no router**, such as a Docker `--internal` network,
+masscan finds no default interface and no gateway to ARP. Pass `interface`,
+and the target's own MAC as `router_mac`. Every frame then goes to that
+MAC, so only that host can answer: scan one host per call there.
 
 > **Limitation:**
-> masscan uses raw SYN packets that bypass the kernel TCP stack. It
-> ***cannot scan localhost*** at `127.0.0.1`, or Docker bridge IPs in
-> `172.17.x.x`.
+> masscan uses raw SYN packets that bypass the kernel TCP stack. Run on the
+> host, it ***cannot scan localhost*** at `127.0.0.1`, or Docker bridge IPs
+> in `172.17.x.x`.
 >
 > **Why:**
 > The kernel short-circuits loopback traffic, and Docker's iptables NAT

@@ -17,6 +17,11 @@ minor versions may carry feature additions and refinements).
   `git` on the host; the image had no `git` before this release.
 
 ### Added
+- `run_masscan` takes an optional `interface` and `router_mac`, passed as
+  `--adapter` and `--router-mac`. Both are checked before launch, and the
+  target still goes through the scope check. With them masscan scans a
+  target on a network with no default route, where it stopped with "could
+  not determine default interface".
 - The server is on the AUR as `raven-nest-mcp`, built from source, and
   `raven-nest-mcp-bin`, which unpacks the release binary. The recipe for the
   second is new in `packaging/aur-bin`. `docs/INSTALL.md` says how to install
