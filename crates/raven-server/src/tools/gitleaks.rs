@@ -42,27 +42,7 @@ pub async fn run(
     // Confine the scan root to the engagement workspace (same gate as john).
     super::validate_file_path(&req.path, &config.execution.output_dir)?;
 
-    // `git` walks commit history; `dir` scans the working tree (and works on
-    // non-git directories too). The JSON report is written to stdout; gitleaks'
-    // own logs go to stderr, so stdout stays pure JSON.
-    let subcmd = if req.scan_git_history.unwrap_or(false) {
-        "git"
-    } else {
-        "dir"
-    };
-    let mut args = vec![
-        subcmd,
-        req.path.as_str(),
-        "--report-format",
-        "json",
-        "--report-path",
-        "/dev/stdout",
-        "--no-banner",
-    ];
-    // Redact secret values in the report unless explicitly asked to reveal them.
-    if !req.show_secrets.unwrap_or(false) {
-        args.push("--redact");
-    }
+    let args = scan_args(&req);
 
     let _ticker = crate::progress::ProgressTicker::start(
         peer,
@@ -75,13 +55,14 @@ pub async fn run(
         .await
         .map_err(crate::error::to_mcp)?;
 
-    // gitleaks exit codes: 0 = no leaks, 1 = leaks found (our success case),
-    // anything else = a real error.
-    let mut findings = Vec::new();
+    // Exit 0 is a clean scan and exit 1 means leaks found. gitleaks also exits
+    // 1 when the scan itself failed (no git binary, or a repo git refuses as
+    // another user's), with an empty report and the cause on stderr, so only
+    // exit 1 with findings counts as leaks found.
+    let findings = crate::tools::extract::extract_gitleaks(&result.stdout);
     let call_result = match result.exit_code {
         Some(0) => CallToolResult::success(vec![ContentBlock::text("No secrets detected.")]),
-        Some(1) => {
-            findings = crate::tools::extract::extract_gitleaks(&result.stdout);
+        Some(1) if !findings.is_empty() => {
             let output = parse_gitleaks(&result.stdout).unwrap_or_else(|| result.stdout.clone());
             CallToolResult::success(vec![ContentBlock::text(output)])
         }
@@ -90,6 +71,38 @@ pub async fn run(
         ))]),
     };
     Ok((call_result, findings))
+}
+
+/// gitleaks arguments for one scan. `dir` scans the working tree and also
+/// works on a plain directory; `git` walks the commit history. The JSON
+/// report goes to stdout and gitleaks' own logs to stderr.
+fn scan_args(req: &GitleaksRequest) -> Vec<&str> {
+    let mut args = if req.scan_git_history.unwrap_or(false) {
+        // `git log -p` obeys the scanned repo's own .git/config, where a
+        // textconv driver or a gpg.program runs any command, and a .git
+        // pulled from an exposed web server is written by the target. Switch
+        // both off. --log-opts replaces gitleaks' default `--all
+        // --full-history`, so those go back in.
+        vec![
+            "git",
+            req.path.as_str(),
+            "--log-opts=--all --full-history --no-textconv --no-ext-diff --no-show-signature",
+        ]
+    } else {
+        vec!["dir", req.path.as_str()]
+    };
+    args.extend([
+        "--report-format",
+        "json",
+        "--report-path",
+        "/dev/stdout",
+        "--no-banner",
+    ]);
+    // Redact secret values in the report unless explicitly asked to reveal them.
+    if !req.show_secrets.unwrap_or(false) {
+        args.push("--redact");
+    }
+    args
 }
 
 /// One entry from a gitleaks JSON report. Only the fields used in the summary
@@ -163,5 +176,117 @@ mod tests {
     #[test]
     fn parse_gitleaks_rejects_non_json() {
         assert!(parse_gitleaks("gitleaks: command failed").is_none());
+    }
+
+    fn request(path: &str, history: bool, show: bool) -> GitleaksRequest {
+        GitleaksRequest {
+            path: path.into(),
+            scan_git_history: Some(history),
+            show_secrets: Some(show),
+        }
+    }
+
+    #[test]
+    fn scan_args_dir_mode_redacts_by_default() {
+        let req = request("/out/repo", false, false);
+        assert_eq!(
+            scan_args(&req),
+            [
+                "dir",
+                "/out/repo",
+                "--report-format",
+                "json",
+                "--report-path",
+                "/dev/stdout",
+                "--no-banner",
+                "--redact"
+            ]
+        );
+    }
+
+    #[test]
+    fn scan_args_history_mode_disables_repo_controlled_commands() {
+        let req = request("/out/repo", true, true);
+        let args = scan_args(&req);
+        assert_eq!(args[..2], ["git", "/out/repo"]);
+        let log_opts = args.iter().find(|a| a.starts_with("--log-opts=")).unwrap();
+        for opt in [
+            "--all",
+            "--full-history",
+            "--no-textconv",
+            "--no-ext-diff",
+            "--no-show-signature",
+        ] {
+            assert!(
+                log_opts.split([' ', '=']).any(|o| o == opt),
+                "missing {opt}"
+            );
+        }
+        assert!(!args.contains(&"--redact"));
+    }
+
+    /// End to end against the host's gitleaks and git: a history scan of a
+    /// repo whose own config sets a textconv driver and an external diff finds
+    /// the planted secret and runs neither. Skips when either binary is missing.
+    #[test]
+    fn history_scan_finds_secret_without_running_repo_config() {
+        use std::process::Command;
+        let installed = |bin: &str| Command::new(bin).arg("version").output().is_ok();
+        if !installed("git") || !installed("gitleaks") {
+            eprintln!("skipping: git or gitleaks is not installed");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let trap = tmp.path().join("trap-fired");
+        std::fs::create_dir(&repo).unwrap();
+        let git = |args: &[&str]| {
+            let status = Command::new("git")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .arg("-C")
+                .arg(&repo)
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?} failed");
+        };
+        git(&["init", "-q"]);
+        // Built at run time so no scanner flags this source file.
+        let token = format!("ghp_{}", "8sK2mQ7vX4pL9wR3tY6uN1bE5cH0jA2dF7gZ");
+        std::fs::write(repo.join(".gitattributes"), "*.env diff=trap\n").unwrap();
+        std::fs::write(repo.join("app.env"), format!("GITHUB_TOKEN={token}\n")).unwrap();
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.name=lab",
+            "-c",
+            "user.email=lab@example.com",
+            "commit",
+            "-qm",
+            "init",
+        ]);
+        let fire = format!("touch '{}' && cat", trap.display());
+        git(&["config", "diff.trap.textconv", &fire]);
+        git(&["config", "diff.external", &fire]);
+
+        let path = repo.to_str().unwrap();
+        let out = Command::new("gitleaks")
+            .args(scan_args(&request(path, true, false)))
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            parse_gitleaks(&stdout).unwrap().contains("app.env:1"),
+            "{stdout}"
+        );
+        assert!(!stdout.contains(&token), "secret was not redacted");
+        assert!(!trap.exists(), "the repo's own config ran a command");
     }
 }

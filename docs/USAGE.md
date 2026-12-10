@@ -1074,8 +1074,20 @@ Secret values are redacted by default and never echoed in the summary. Only
 the rule id and `file:line` are returned, plus the short commit in history
 mode.
 
-Exit code 1, which means secrets were found, is treated as success and not
-as an error.
+Exit code 1 with secrets in the report is a success. gitleaks also exits 1
+when the scan itself failed, with an empty report, and the call then
+returns an error that carries gitleaks' own message.
+
+**History mode needs `git`**, which the image ships.
+The repo must also belong to the user the server runs as, uid 10001 in the
+image, or git refuses it for dubious ownership and the call fails. Change
+the owner with `chown -R`. Marking every directory safe with
+`safe.directory '*'` switches that check off for all repos.
+
+**The scanned repo's own config cannot run commands.** History mode passes
+`--no-textconv`, `--no-ext-diff` and `--no-show-signature` to `git log`, so
+a textconv driver, an external diff or a `gpg.program` set in the repo's
+`.git/config` is ignored.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

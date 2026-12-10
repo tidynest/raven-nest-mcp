@@ -169,6 +169,13 @@ Paths containing `..` are rejected.
 A wordlist or hash file that does not exist is ***refused before launch***,
 with an error that names the missing path.
 
+**A repo scanned by gitleaks cannot run commands.** A `.git` pulled from a
+target's web server is written by the target. In history mode gitleaks runs
+`git log -p`, which obeys the repo's own `.git/config`, where a textconv
+driver, an external diff or a `gpg.program` runs any command. The server
+switches all three off with `--no-textconv`, `--no-ext-diff` and
+`--no-show-signature`.
+
 ### Timeouts and process limits
 
 **Each tool has a timeout**, 600 seconds unless you override it.

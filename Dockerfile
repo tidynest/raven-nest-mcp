@@ -23,8 +23,9 @@ RUN go install github.com/projectdiscovery/katana/cmd/katana@${KATANA_VERSION} \
 
 FROM kalilinux/kali-rolling AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
-# 20 apt tools + iputils-ping (ping_target) + CA roots (raven-server verifies TLS
-# with rustls against the system store and links no SSL library). katana/dalfox
+# 20 apt tools + iputils-ping (ping_target) + git (gitleaks history scans, about
+# 57 MB) + CA roots (raven-server verifies TLS with rustls against the system
+# store and links no SSL library). katana/dalfox
 # come from the Go stage. MSF excluded - roughly doubles image size (see
 # distribution plan); ship a ':full' tag if wanted.
 #
@@ -36,7 +37,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     nmap masscan nuclei nikto sqlmap hydra john ffuf feroxbuster wpscan \
     whatweb subfinder httpx-toolkit dnsx dnsrecon \
     enum4linux-ng netexec gitleaks trufflehog testssl.sh \
-    iputils-ping ca-certificates libcap2-bin \
+    iputils-ping git ca-certificates libcap2-bin \
     && ln -sf /usr/bin/httpx-toolkit /usr/local/bin/httpx \
     && setcap cap_net_raw,cap_net_bind_service+eip /usr/lib/nmap/nmap \
     && setcap cap_net_raw+eip /usr/bin/masscan \

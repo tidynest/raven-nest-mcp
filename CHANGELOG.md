@@ -7,6 +7,15 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+### Security
+- A `run_gitleaks` history scan could run commands from the scanned repo.
+  gitleaks walks history with `git log -p`, which obeys the repo's own
+  `.git/config`, so a textconv driver, an external diff or a `gpg.program`
+  set there ran as the server's user. A `.git` pulled from a target's web
+  server is written by the target. The scan now passes `--no-textconv`,
+  `--no-ext-diff` and `--no-show-signature`. This affected installs with
+  `git` on the host; the image had no `git` before this release.
+
 ### Added
 - The server is on the AUR as `raven-nest-mcp`, built from source, and
   `raven-nest-mcp-bin`, which unpacks the release binary. The recipe for the
@@ -18,6 +27,8 @@ minor versions may carry feature additions and refinements).
 - Both AUR recipes depend on `libgcc` in place of `gcc-libs`. Arch split
   `gcc-libs` up and the server only links `libgcc_s`.
 - `run_dnsx` takes an optional `wordlist` and asks the system's resolvers.
+- The image ships `git`, which `run_gitleaks` needs for history scans. It
+  adds about 57 MB.
 
 ### Fixed
 - `run_dnsx` resolves the name it is given. It passed the name with `-d`,
@@ -27,6 +38,11 @@ minor versions may carry feature additions and refinements).
   `/etc/resolv.conf` and asked public resolvers, so names in an internal
   zone never resolved. The server now passes the system's resolvers with
   `-r`.
+- A `run_gitleaks` scan that failed no longer reads as a clean result.
+  gitleaks exits 1 both for leaks found and for a failed scan, such as no
+  `git` binary or a repo git refuses as another user's. Exit 1 with an
+  empty report used to come back as "No secrets detected"; it is now an
+  error with gitleaks' own message.
 
 ## [0.5.0] - 2026-12-04
 

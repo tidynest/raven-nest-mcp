@@ -165,7 +165,9 @@ Mount your lists into one of those, for example
 that sits under `output_dir`.
 
 The same applies to a repository you would like gitleaks or trufflehog to
-scan.
+scan. For a gitleaks history scan the repository must also belong to uid
+10001, or git refuses it as another user's. Run `chown -R 10001:10001` on
+it rather than marking every directory safe in git.
 
 ### 4. nmap and masscan in the image
 
