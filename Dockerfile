@@ -19,7 +19,7 @@ FROM golang:1-bookworm AS gobuild
 ARG KATANA_VERSION=v1.8.0
 ARG DALFOX_VERSION=v2.13.1
 RUN go install github.com/projectdiscovery/katana/cmd/katana@${KATANA_VERSION} \
- && go install github.com/hahwul/dalfox/v2@${DALFOX_VERSION}
+    && go install github.com/hahwul/dalfox/v2@${DALFOX_VERSION}
 
 FROM kalilinux/kali-rolling AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
@@ -33,10 +33,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 # `httpx`, so symlink the PD binary into /usr/local/bin, which precedes /usr/bin
 # on PATH - keeps the server's command name portable across non-Kali installs.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      nmap masscan nuclei nikto sqlmap hydra john ffuf feroxbuster wpscan \
-      whatweb subfinder httpx-toolkit dnsx dnsrecon \
-      enum4linux-ng netexec gitleaks trufflehog testssl.sh \
-      iputils-ping ca-certificates libcap2-bin \
+    nmap masscan nuclei nikto sqlmap hydra john ffuf feroxbuster wpscan \
+    whatweb subfinder httpx-toolkit dnsx dnsrecon \
+    enum4linux-ng netexec gitleaks trufflehog testssl.sh \
+    iputils-ping ca-certificates libcap2-bin \
     && ln -sf /usr/bin/httpx-toolkit /usr/local/bin/httpx \
     && setcap cap_net_raw,cap_net_bind_service+eip /usr/lib/nmap/nmap \
     && setcap cap_net_raw+eip /usr/bin/masscan \
@@ -80,8 +80,8 @@ COPY config/container.toml /etc/raven-nest/config.toml
 # between the guides still resolve. Every docs/*.md is shipped, so a new guide
 # needs no change here.
 COPY README.md LICENSE CHANGELOG.md SECURITY.md CONTRIBUTING.md \
-     config/default.toml \
-     /usr/share/doc/raven-nest-mcp/
+    config/default.toml \
+    /usr/share/doc/raven-nest-mcp/
 COPY docs/*.md /usr/share/doc/raven-nest-mcp/docs/
 
 # Static OCI labels so any build (incl. local `docker build`) is well-described on
@@ -89,11 +89,11 @@ COPY docs/*.md /usr/share/doc/raven-nest-mcp/docs/
 # docker/metadata-action (see release.yml). The mcp-name label is required by the
 # MCP registry's oci ownership check - keep it == server.json `name`.
 LABEL org.opencontainers.image.source="https://github.com/tidynest/raven-nest-mcp" \
-      org.opencontainers.image.title="Raven Nest MCP" \
-      org.opencontainers.image.description="AI-driven penetration testing - 22 bundled security tools behind 46 safety-hardened MCP endpoints (Metasploit tools require a separate msfrpcd)." \
-      org.opencontainers.image.documentation="https://github.com/tidynest/raven-nest-mcp/blob/main/docs/USAGE.md" \
-      org.opencontainers.image.licenses="Apache-2.0" \
-      io.modelcontextprotocol.server.name="io.github.tidynest/raven-nest-mcp"
+    org.opencontainers.image.title="Raven Nest MCP" \
+    org.opencontainers.image.description="AI-driven penetration testing - 22 bundled security tools behind 46 safety-hardened MCP endpoints (Metasploit tools require a separate msfrpcd)." \
+    org.opencontainers.image.documentation="https://github.com/tidynest/raven-nest-mcp/blob/main/docs/USAGE.md" \
+    org.opencontainers.image.licenses="Apache-2.0" \
+    io.modelcontextprotocol.server.name="io.github.tidynest/raven-nest-mcp"
 
 # Run as the dedicated non-root user. nmap and masscan get raw sockets through
 # the file capabilities set above. Override with `-u 0` only if a workflow
