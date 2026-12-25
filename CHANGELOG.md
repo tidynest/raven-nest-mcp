@@ -54,6 +54,12 @@ minor versions may carry feature additions and refinements).
   `options` used to run and now returns an invalid-parameters error.
 
 ### Fixed
+- `run_nuclei` honours a comma list of severities. nuclei's `-severity`
+  flag takes one level or several, and the docs advertised `high,critical`,
+  but the server only accepted a single exact level. A list was dropped,
+  which scanned every severity instead of the chosen ones, and `high`
+  alone silently skipped critical findings. The server now keeps each valid
+  level from the list and passes them all.
 - `run_hydra` warns when more than one credential pair comes back. The tool
   passes `-f`, so a real hit stops hydra at the first pair, and several at
   once usually mean a target that accepts any password, such as a WordPress
