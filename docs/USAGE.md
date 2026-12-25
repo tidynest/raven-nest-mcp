@@ -1,10 +1,15 @@
 # Raven Nest MCP - Usage Guide
 
+[First session](START.md) · [All guides](GUIDES.md) · [One page per tool](TOOLS.md) · [Settings explained](SETTINGS.md)
+
+[Prerequisites](#prerequisites) · [Connecting to an MCP Client](#connecting-to-an-mcp-client) · [Configuration](#configuration) · [Tools Reference](#tools-reference) · [Structured Outputs](#structured-outputs) · [MCP Resources](#mcp-resources) · [Input Validation Reference](#input-validation-reference) · [Safety Architecture](#safety-architecture) · [Output Processing](#output-processing) · [Session Features](#session-features) · [Example Workflow](#example-workflow) · [Testing](#testing) · [Troubleshooting](#troubleshooting)
+
 ## Prerequisites
 
 ### Run with Docker (skips host-tool install)
 
-The published image bundles `raven-server` and all 22 tools.
+The published image bundles `raven-server` and all 22 tools. In 0.5.0 one of
+them, [`run_testssl`](tool-run_testssl.md), fails to start.
 
 **Read more:**
 [INSTALL.md](INSTALL.md#container-image) has the client entry, and shows how
@@ -527,7 +532,7 @@ no_proxy = ["127.0.0.1", "localhost"]
 |-----|------|---------|-------------|
 | `http_proxy` | string | none | HTTP proxy URL. Injected as `HTTP_PROXY` and `http_proxy` env vars into all tool subprocesses. |
 | `https_proxy` | string | none | HTTPS proxy URL. Injected similarly. |
-| `no_proxy` | string list | empty | Hostnames/IPs that should bypass the proxy. |
+| `no_proxy` | string list | empty | Hostnames/IPs that should bypass the proxy. Applies to the tool subprocesses. `http_request` does not use this list. |
 
 **When to set this:**
 Route traffic through a proxy like Burp Suite or ZAP for request inspection.
