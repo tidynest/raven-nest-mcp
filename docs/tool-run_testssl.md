@@ -28,9 +28,9 @@ If the state is `Failed`, preserve the error message. If it is `Completed`, [rea
 
 A TLS result is usually a finding on its own, not a pivot. Record it against the service it came from.
 
-- A weak protocol or cipher: save it with the rating line as evidence.
-- An expired or untrusted certificate: record the date and the chain.
-- A named vulnerability: check whether the service is in scope for a deeper test.
+- A weak protocol or cipher: Save it with the rating line as evidence.
+- An expired or untrusted certificate: Record the date and the chain.
+- A named vulnerability: Check whether the service is in scope for a deeper test.
 
 Next: [Write a finding](tool-save_finding.md).
 

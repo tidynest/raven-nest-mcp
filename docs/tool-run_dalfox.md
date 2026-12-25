@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 A reported injection is worth confirming once, in scope. Save the parameter and payload as a finding, not a live page.
 
-- A confirmed XSS: record the parameter, the payload and the page it ran on.
-- A parameter dalfox flagged but did not confirm: drive it by hand with [`http_request`](tool-http_request.md).
-- A form behind a login: pass the session cookie and test it again.
+- A confirmed XSS: Record the parameter, the payload and the page it ran on.
+- A parameter dalfox flagged but did not confirm: Drive it by hand with [`http_request`](tool-http_request.md).
+- A form behind a login: Pass the session cookie and test it again.
 
 Next: [Write a finding](tool-save_finding.md).
 

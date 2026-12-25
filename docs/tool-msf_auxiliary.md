@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 An auxiliary module gathers or checks, it rarely opens a session. Take its result to the next step, in scope.
 
-- A confirmed version or login: read a matching exploit with [`msf_module_info`](tool-msf_module_info.md).
-- A gathered record: save it as a finding.
-- A scanner-style result: confirm it with the matching Raven tool before you act.
+- A confirmed version or login: Read a matching exploit with [`msf_module_info`](tool-msf_module_info.md).
+- A gathered record: Save it as a finding.
+- A scanner-style result: Confirm it with the matching Raven tool before you act.
 
 Next: [Read about a module and its options](tool-msf_module_info.md).
 

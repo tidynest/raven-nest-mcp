@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 A confirmed injection point is a serious finding. Save it, and go no further than the engagement and the risk cap allow.
 
-- A confirmed parameter: record the type, the DBMS and the payload, without copying data out.
-- A deeper test such as reading data or files: only in scope, and within `sqlmap_max_level` and `sqlmap_max_risk`.
-- A page behind a login: pass the session cookie and test it again.
+- A confirmed parameter: Record the type, the DBMS and the payload, without copying data out.
+- A deeper test such as reading data or files: Only in scope, and within `sqlmap_max_level` and `sqlmap_max_risk`.
+- A page behind a login: Pass the session cookie and test it again.
 
 Next: [Write a finding](tool-save_finding.md).
 

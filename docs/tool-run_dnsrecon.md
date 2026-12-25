@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 Records name hosts and services. Take the in-scope ones to the next step.
 
-- A host record (A or AAAA): scan it with [`run_nmap`](tool-run_nmap.md).
-- A zone transfer that succeeded: treat the exposure itself as a finding and save it.
-- An SRV record: probe the named service with [`run_httpx`](tool-run_httpx.md).
+- A host record (A or AAAA): Scan it with [`run_nmap`](tool-run_nmap.md).
+- A zone transfer that succeeded: Treat the exposure itself as a finding and save it.
+- An SRV record: Probe the named service with [`run_httpx`](tool-run_httpx.md).
 
 Next: [Find open ports and services](tool-run_nmap.md).
 

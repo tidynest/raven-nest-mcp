@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 Treat any apparent password as sensitive. Do not paste it into a finding or try it again. Keep attempts within the task cap, in scope.
 
-- A valid login: record the account and service, not the password, and tell the identity team.
-- A login that is in scope to use: check its reach read-only with [`run_netexec`](tool-run_netexec.md).
-- A lockout risk: stop, and note the account policy.
+- A valid login: Record the account and service, not the password, and tell the identity team.
+- A login that is in scope to use: Check its reach read-only with [`run_netexec`](tool-run_netexec.md).
+- A lockout risk: Stop, and note the account policy.
 
 Next: [Read-only checks on one host with a login](tool-run_netexec.md).
 

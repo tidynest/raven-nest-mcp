@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 A subdomain is a lead until it resolves and answers. Confirm each name is in scope before you probe it.
 
-- A name you have not seen: resolve it with [`run_dnsx`](tool-run_dnsx.md).
-- A name that resolves: check which web servers answer with [`run_httpx`](tool-run_httpx.md).
-- A name outside the engagement: keep it out of the next step.
+- A name you have not seen: Resolve it with [`run_dnsx`](tool-run_dnsx.md).
+- A name that resolves: Check which web servers answer with [`run_httpx`](tool-run_httpx.md).
+- A name outside the engagement: Keep it out of the next step.
 
 Next: [Look up DNS records](tool-run_dnsx.md).
 

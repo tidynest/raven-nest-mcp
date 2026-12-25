@@ -32,9 +32,9 @@ If the output says “scan not found or still running”, [check the status](too
 
 A background job holds the same result as the direct tool. Read it, save the finding, then take the next step from that tool's own page.
 
-- A finished job: read it with [`get_scan_results`](tool-get_scan_results.md), then open that tool's page for the next step.
-- A long scan such as an os or vuln scan, nuclei or nikto: background it here instead of waiting.
-- A full budget on a small model: save findings before you launch more.
+- A finished job: Read it with [`get_scan_results`](tool-get_scan_results.md), then open that tool's page for the next step.
+- A long scan such as an os or vuln scan, nuclei or nikto: Background it here instead of waiting.
+- A full budget on a small model: Save findings before you launch more.
 
 Next: [Read a page of output](tool-get_scan_results.md).
 

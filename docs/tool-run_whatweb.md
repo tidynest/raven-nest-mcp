@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 A technology label points to the right next tool. Save the product and version as a finding before you pivot.
 
-- WordPress: scan it with [`run_wpscan`](tool-run_wpscan.md).
-- A named product and version: check it with [`run_nuclei`](tool-run_nuclei.md), or search for a module with [`msf_search`](tool-msf_search.md).
-- A login form or application: map its pages with [`run_katana`](tool-run_katana.md).
+- WordPress: Scan it with [`run_wpscan`](tool-run_wpscan.md).
+- A named product and version: Check it with [`run_nuclei`](tool-run_nuclei.md), or search for a module with [`msf_search`](tool-msf_search.md).
+- A login form or application: Map its pages with [`run_katana`](tool-run_katana.md).
 
 Next: [Crawl a website for pages and endpoints](tool-run_katana.md).
 

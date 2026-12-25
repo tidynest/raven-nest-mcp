@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 nikto flags common mistakes, some of them guesses. Confirm each one before it becomes a finding, in scope.
 
-- A named file or path: open it with [`http_request`](tool-http_request.md) to see whether it exists.
-- An outdated server banner: check the version with [`run_nuclei`](tool-run_nuclei.md), or search for a module with [`msf_search`](tool-msf_search.md).
-- An injection hint: test it with [`run_sqlmap`](tool-run_sqlmap.md) or [`run_dalfox`](tool-run_dalfox.md).
+- A named file or path: Open it with [`http_request`](tool-http_request.md) to see whether it exists.
+- An outdated server banner: Check the version with [`run_nuclei`](tool-run_nuclei.md), or search for a module with [`msf_search`](tool-msf_search.md).
+- An injection hint: Test it with [`run_sqlmap`](tool-run_sqlmap.md) or [`run_dalfox`](tool-run_dalfox.md).
 
 Next: [Check a local HTTP service](tool-http_request.md).
 

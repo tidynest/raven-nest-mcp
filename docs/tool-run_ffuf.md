@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 A match is a response that stood out. Confirm what it is before you act, in scope.
 
-- A matched path: open it with [`http_request`](tool-http_request.md).
-- A parameter you fuzzed into a value: test it with [`run_dalfox`](tool-run_dalfox.md) or [`run_sqlmap`](tool-run_sqlmap.md).
-- A size that differs: read the body to see why before you record it.
+- A matched path: Open it with [`http_request`](tool-http_request.md).
+- A parameter you fuzzed into a value: Test it with [`run_dalfox`](tool-run_dalfox.md) or [`run_sqlmap`](tool-run_sqlmap.md).
+- A size that differs: Read the body to see why before you record it.
 
 Next: [Check a local HTTP service](tool-http_request.md).
 

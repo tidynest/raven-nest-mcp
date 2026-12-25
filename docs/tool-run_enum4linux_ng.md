@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 Shares, users and policy set up the next step on an internal test. Save what you found before you authenticate, and stay in scope.
 
-- A readable share: note its path and what it held as a finding.
-- A user list with a login that is in scope: check access across the host with [`run_netexec`](tool-run_netexec.md).
-- A weak password policy: record it, and keep any login attempt within [`run_hydra`](tool-run_hydra.md)'s task cap.
+- A readable share: Note its path and what it held as a finding.
+- A user list with a login that is in scope: Check access across the host with [`run_netexec`](tool-run_netexec.md).
+- A weak password policy: Record it, and keep any login attempt within [`run_hydra`](tool-run_hydra.md)'s task cap.
 
 Next: [Read-only checks on one host with a login](tool-run_netexec.md).
 

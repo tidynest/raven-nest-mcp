@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 httpx tells you which services answer. Take the live ones forward one at a time, in scope.
 
-- A live web service: fingerprint it with [`run_whatweb`](tool-run_whatweb.md).
-- A login or API: drive it by hand with [`http_request`](tool-http_request.md).
-- A TLS service: audit it with [`run_testssl`](tool-run_testssl.md).
+- A live web service: Fingerprint it with [`run_whatweb`](tool-run_whatweb.md).
+- A login or API: Drive it by hand with [`http_request`](tool-http_request.md).
+- A TLS service: Audit it with [`run_testssl`](tool-run_testssl.md).
 
 Next: [Identify the technology behind a website](tool-run_whatweb.md).
 

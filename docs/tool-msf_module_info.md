@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 Module info shows the options and the payloads. Set them for the authorised target, and expect the approval gate on an exploit.
 
-- An exploit module: run it with [`msf_exploit`](tool-msf_exploit.md), which asks for approval first.
-- An auxiliary module: run it with [`msf_auxiliary`](tool-msf_auxiliary.md).
-- A missing required option: fill it before the run, not during.
+- An exploit module: Run it with [`msf_exploit`](tool-msf_exploit.md), which asks for approval first.
+- An auxiliary module: Run it with [`msf_auxiliary`](tool-msf_auxiliary.md).
+- A missing required option: Fill it before the run, not during.
 
 Next: [Run an exploit module, after approval](tool-msf_exploit.md).
 

@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 netexec reads what one login can reach. Keep it read-only and in scope, and separate a valid login from real access.
 
-- A login that works on more than one host: record the reach as a finding.
-- A readable share or spidered file: note it, without copying sensitive data into the finding.
-- A hash within reach: hand it to the right people, and crack it only in scope with [`run_john`](tool-run_john.md).
+- A login that works on more than one host: Record the reach as a finding.
+- A readable share or spidered file: Note it, without copying sensitive data into the finding.
+- A hash within reach: Hand it to the right people, and crack it only in scope with [`run_john`](tool-run_john.md).
 
 Next: [Crack password hashes](tool-run_john.md).
 

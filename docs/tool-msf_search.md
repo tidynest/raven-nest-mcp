@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 A search result is a list, not a decision. Read the module that fits the target before anything runs.
 
-- A module that matches the target's product and version: read it with [`msf_module_info`](tool-msf_module_info.md).
-- Several candidates: compare their rank and references first.
-- Nothing that fits: go back to the version you have and confirm it.
+- A module that matches the target's product and version: Read it with [`msf_module_info`](tool-msf_module_info.md).
+- Several candidates: Compare their rank and references first.
+- Nothing that fits: Go back to the version you have and confirm it.
 
 Next: [Read about a module and its options](tool-msf_module_info.md).
 

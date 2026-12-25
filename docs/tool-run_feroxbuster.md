@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 A status code and a path are a lead. Open the ones that matter, in scope.
 
-- A 200 on an unexpected path: read it with [`http_request`](tool-http_request.md).
-- A 401 or 403: note the protected path, it marks something worth access.
-- An admin or upload page: crawl on from it with [`run_katana`](tool-run_katana.md).
+- A 200 on an unexpected path: Read it with [`http_request`](tool-http_request.md).
+- A 401 or 403: Note the protected path, it marks something worth access.
+- An admin or upload page: Crawl on from it with [`run_katana`](tool-run_katana.md).
 
 Next: [Check a local HTTP service](tool-http_request.md).
 

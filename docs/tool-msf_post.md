@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 A post module runs on access you already have. Record what it returns as a finding, and copy no more than the report needs.
 
-- A gathered credential or hash: hand it to the right people, and crack a hash only in scope with [`run_john`](tool-run_john.md).
-- System or network detail: save it as a finding against the host.
-- A route to another host: confirm it is in scope before you follow it.
+- A gathered credential or hash: Hand it to the right people, and crack a hash only in scope with [`run_john`](tool-run_john.md).
+- System or network detail: Save it as a finding against the host.
+- A route to another host: Confirm it is in scope before you follow it.
 
 Next: [Write a finding](tool-save_finding.md).
 

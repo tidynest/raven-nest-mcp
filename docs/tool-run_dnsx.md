@@ -28,9 +28,9 @@ This reads an existing note. It does not repeat the original action. If no one s
 
 A resolved address starts the next step, in scope only.
 
-- A live address: scan its ports with [`run_nmap`](tool-run_nmap.md).
-- A web address: probe it with [`run_httpx`](tool-run_httpx.md).
-- An MX or TXT record: note it for the report, not a scan.
+- A live address: Scan its ports with [`run_nmap`](tool-run_nmap.md).
+- A web address: Probe it with [`run_httpx`](tool-run_httpx.md).
+- An MX or TXT record: Note it for the report, not a scan.
 
 Next: [Check which web servers answer](tool-run_httpx.md).
 

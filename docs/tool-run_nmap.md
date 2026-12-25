@@ -29,9 +29,9 @@ call list_targets
 
 Read each open port as a route to test, within the engagement scope. Save the open service as a finding before you pivot, so the report keeps the order of work. On a small model, saving first also keeps output under the budget tracker.
 
-- SMB on 445 or 139: enumerate shares, users and policy with [`run_enum4linux_ng`](tool-run_enum4linux_ng.md).
-- A web port such as 80, 443 or 8080: fingerprint it with [`run_whatweb`](tool-run_whatweb.md).
-- A product and version from a `service` or `vuln` scan: look for a matching module with [`msf_search`](tool-msf_search.md), and read it with [`msf_module_info`](tool-msf_module_info.md) before anything runs.
+- SMB on 445 or 139: Enumerate shares, users and policy with [`run_enum4linux_ng`](tool-run_enum4linux_ng.md).
+- A web port such as 80, 443 or 8080: Fingerprint it with [`run_whatweb`](tool-run_whatweb.md).
+- A product and version from a `service` or `vuln` scan: Look for a matching module with [`msf_search`](tool-msf_search.md), and read it with [`msf_module_info`](tool-msf_module_info.md) before anything runs.
 
 Next: [Identify the technology behind a website](tool-run_whatweb.md).
 
