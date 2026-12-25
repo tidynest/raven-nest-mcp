@@ -230,8 +230,23 @@ mod tests {
     /// the planted secret and runs neither. Skips when either binary is missing.
     #[test]
     fn history_scan_finds_secret_without_running_repo_config() {
-        use std::process::Command;
-        let installed = |bin: &str| Command::new(bin).arg("version").output().is_ok();
+        // A git hook, and a linked worktree, export GIT_DIR, GIT_WORK_TREE and
+        // their siblings. Clear them so git and gitleaks act on the temp repo
+        // below, not on whatever repo invoked the test.
+        fn cmd(bin: &str) -> std::process::Command {
+            let mut c = std::process::Command::new(bin);
+            for var in [
+                "GIT_DIR",
+                "GIT_WORK_TREE",
+                "GIT_INDEX_FILE",
+                "GIT_COMMON_DIR",
+                "GIT_PREFIX",
+            ] {
+                c.env_remove(var);
+            }
+            c
+        }
+        let installed = |bin: &str| cmd(bin).arg("version").output().is_ok();
         if !installed("git") || !installed("gitleaks") {
             eprintln!("skipping: git or gitleaks is not installed");
             return;
@@ -241,7 +256,7 @@ mod tests {
         let trap = tmp.path().join("trap-fired");
         std::fs::create_dir(&repo).unwrap();
         let git = |args: &[&str]| {
-            let status = Command::new("git")
+            let status = cmd("git")
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
                 .env("GIT_CONFIG_NOSYSTEM", "1")
                 .arg("-C")
@@ -271,7 +286,7 @@ mod tests {
         git(&["config", "diff.external", &fire]);
 
         let path = repo.to_str().unwrap();
-        let out = Command::new("gitleaks")
+        let out = cmd("gitleaks")
             .args(scan_args(&request(path, true, false)))
             .output()
             .unwrap();
