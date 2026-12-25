@@ -4,16 +4,34 @@
 
 Starting a job can generate traffic after the original request returns. Closing the server interrupts live work.
 
-## How to use it
+## Follow a job without losing the result
 
-The fields, presets and limits are in the [usage guide](USAGE.md#launch_scan). In the terminal client, `describe launch_scan` prints the fields. `call launch_scan` runs it. Add each field as name=value.
+A job ID is a receipt, not a result. Note the ID and the time. Keep the same server open while the job runs.
 
-## Availability
+## When the result is unclear
+
+`Running` means wait. `Completed` means the process finished, not that every check passed. `Failed` or `Cancelled` means the output may be incomplete.
+
+**Example:** A job was running when the terminal closed. The next session shows a failed job. Mark the review incomplete rather than reporting zero findings.
+
+## Read an existing job at the Raven prompt
+
+Start with `call list_scans`. Copy the job ID in place of `SCAN_ID`. Run the status check first. Read the results after completion.
+
+```text
+call get_scan_status scan_id=SCAN_ID
+call get_scan_results scan_id=SCAN_ID offset=0 limit=500
+call list_findings_by_scan scan_id=SCAN_ID
+```
+
+`offset` counts characters to skip. `limit` sets the page size. For the next page, change the offset to 500. The last line lists linked notes, not the job output. An empty list of notes says nothing about whether the job succeeded.
+
+If the output says “scan not found or still running”, [check the status](tool-get_scan_status.md). If the job is missing, check the server, data volume and retention period. To stop a running job, see [cancel a job](tool-cancel_scan.md).
+
+## Availability and reference
 
 Built into the server. Individual jobs may depend on external programs. Seeing a name in the list does not mean the tool is ready or authorised.
 
-## Reviewing evidence
+The fields, presets and limits are in the [usage guide](USAGE.md#launch_scan).
 
-Check the job list before closing the session. Record any interrupted jobs separately from completed results.
-
-Keep the original record private. See [data handling](DATA_FLOW.md) and [server safeguards](SAFETY.md).
+[Saved findings](tool-list_findings.md) · [Data handling](DATA_FLOW.md) · [Server safeguards](SAFETY.md)

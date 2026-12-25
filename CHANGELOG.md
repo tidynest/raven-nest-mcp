@@ -49,6 +49,8 @@ Tool count unchanged at 46.
   this way since 0.2.0, the first release with Metasploit.
 
 ### Added
+- The 27 guides for external checks, background jobs and Metasploit now
+  include examples of how to interpret results and review stored records.
 - `run_masscan` takes an optional `interface` and `router_mac`, passed as
   `--adapter` and `--router-mac`. Both are checked before launch, and the
   target still goes through the scope check. With them masscan scans a

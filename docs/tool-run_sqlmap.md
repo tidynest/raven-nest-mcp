@@ -4,16 +4,30 @@
 
 Automated requests can affect application data or database availability.
 
-## How to use it
+## Review a database warning with the application owner
 
-The fields, presets and limits are in the [usage guide](USAGE.md#run_sqlmap). In the terminal client, `describe run_sqlmap` prints the fields. `call run_sqlmap` runs it. Add each field as name=value.
+Identify the affected application feature and version. Ask the maintainer whether the database query keeps user input separate from the query text. Record that code review without copying database values.
 
-## Availability
+## When the result is unclear
+
+An application error or a slow response alone does not establish SQL injection. Note any incident affecting the database during the observation period.
+
+**Example:** A warning coincides with a database outage. The maintainer confirms the query uses bound parameters. Record the outage and the code review as separate evidence.
+
+## Review saved notes
+
+If someone saved a finding, open the same engagement. At the Raven prompt, type `call list_findings`. Copy the finding ID, not a job or session ID. Replace `FINDING_ID` below.
+
+```text
+call get_finding finding_id=FINDING_ID
+```
+
+This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
+
+## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.
 
-## Reviewing evidence
+The fields, presets and limits are in the [usage guide](USAGE.md#run_sqlmap).
 
-Review application logs and query parameterisation with the service owner. Do not include production rows in evidence.
-
-Keep the original record private. See [data handling](DATA_FLOW.md) and [server safeguards](SAFETY.md).
+[Saved findings](tool-list_findings.md) · [Data handling](DATA_FLOW.md) · [Server safeguards](SAFETY.md)

@@ -4,16 +4,30 @@
 
 Plugin and theme names can expose internal details. External advisory lookups may disclose metadata.
 
-## How to use it
+## Check a component against a vendor notice
 
-The fields, presets and limits are in the [usage guide](USAGE.md#run_wpscan). In the terminal client, `describe run_wpscan` prints the fields. `call run_wpscan` runs it. Add each field as name=value.
+Identify whether the record refers to WordPress itself, a theme or a plugin. Compare the observed version with the administrator's installed version and the affected range in the notice.
 
-## Availability
+## When the result is unclear
+
+A component with no version is an inventory item. If advisory data was unavailable, do not describe the component as free of known problems.
+
+**Example:** A theme appears in cached page content but is not in the current inventory. Ask the administrator to confirm the deployment date before assigning an update task.
+
+## Review saved notes
+
+If someone saved a finding, open the same engagement. At the Raven prompt, type `call list_findings`. Copy the finding ID, not a job or session ID. Replace `FINDING_ID` below.
+
+```text
+call get_finding finding_id=FINDING_ID
+```
+
+This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
+
+## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.
 
-## Reviewing evidence
+The fields, presets and limits are in the [usage guide](USAGE.md#run_wpscan).
 
-Compare saved versions with the site administrator's inventory. Remove API credentials before sharing evidence.
-
-Keep the original record private. See [data handling](DATA_FLOW.md) and [server safeguards](SAFETY.md).
+[Saved findings](tool-list_findings.md) · [Data handling](DATA_FLOW.md) · [Server safeguards](SAFETY.md)

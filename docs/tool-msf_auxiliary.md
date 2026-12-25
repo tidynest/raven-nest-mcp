@@ -4,16 +4,30 @@
 
 A module can contact other systems or change their state. The label auxiliary does not mean read-only.
 
-## How to use it
+## Reconcile a job receipt with its outcome
 
-The fields, presets and limits are in the [usage guide](USAGE.md#msf_auxiliary). Setup and examples are in the [Metasploit guide](METASPLOIT.md#msf_auxiliary). In the terminal client, `describe msf_auxiliary` prints the fields. `call msf_auxiliary` runs it. Add each field as name=value.
+Match the time and service record to the approved change. Keep the job reference separate from the final result. A job reference from another service is not a Raven background scan ID.
 
-## Availability
+## When the result is unclear
+
+A disconnected client can leave an uncertain outcome. Ask the service owner to check the final job state. Do not repeat an action just because no reply arrived.
+
+**Example:** The operator has a receipt but no completion record. Mark the outcome pending and name the person responsible for reconciling the service log.
+
+## Review saved notes
+
+If someone saved a finding, open the same engagement. At the Raven prompt, type `call list_findings`. Copy the finding ID, not a job or session ID. Replace `FINDING_ID` below.
+
+```text
+call get_finding finding_id=FINDING_ID
+```
+
+This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
+
+## Availability and reference
 
 Optional integration. The image does not ship the Metasploit RPC service. Raven disables the integration by default. Seeing a name in the list does not mean the tool is ready or authorised.
 
-## Reviewing evidence
+The fields, presets and limits are in the [usage guide](USAGE.md#msf_auxiliary). Setup and examples are in the [Metasploit guide](METASPLOIT.md#msf_auxiliary).
 
-Record which action was requested and whether it was refused. Do not treat a job number as a successful outcome.
-
-Keep the original record private. See [data handling](DATA_FLOW.md) and [server safeguards](SAFETY.md).
+[Saved findings](tool-list_findings.md) · [Data handling](DATA_FLOW.md) · [Server safeguards](SAFETY.md)

@@ -4,16 +4,30 @@
 
 Web checks can generate alerts or application errors.
 
-## How to use it
+## Separate web server warnings from confirmed issues
 
-The fields, presets and limits are in the [usage guide](USAGE.md#run_nikto). In the terminal client, `describe run_nikto` prints the fields. `call run_nikto` runs it. Add each field as name=value.
+Group repeated messages by the affected response and configuration setting. Compare each with the site's intended policy. Note whether the response came from a proxy or the application.
 
-## Availability
+## When the result is unclear
+
+A warning about a missing header applies to the response observed. It does not show that the header is absent from every page.
+
+**Example:** A warning concerns an error page served by a gateway. Send the issue to the gateway owner and identify the response type in the report.
+
+## Review saved notes
+
+If someone saved a finding, open the same engagement. At the Raven prompt, type `call list_findings`. Copy the finding ID, not a job or session ID. Replace `FINDING_ID` below.
+
+```text
+call get_finding finding_id=FINDING_ID
+```
+
+This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
+
+## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.
 
-## Reviewing evidence
+The fields, presets and limits are in the [usage guide](USAGE.md#run_nikto).
 
-Check the affected deployment and vendor guidance. A banner alone may not reflect installed security patches.
-
-Keep the original record private. See [data handling](DATA_FLOW.md) and [server safeguards](SAFETY.md).
+[Saved findings](tool-list_findings.md) · [Data handling](DATA_FLOW.md) · [Server safeguards](SAFETY.md)

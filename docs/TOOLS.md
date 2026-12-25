@@ -10,7 +10,7 @@ In an MCP app, select the tool by name. Enter each field separately, without `ca
 
 A name in the list can still need a separate program or your permission. The Docker image includes the scanners. It does not include wordlists or Metasploit. If you installed only the server, install the programs you need yourself.
 
-Most pages for findings, engagements, background jobs and saved hosts list every command. The pages for the scanners, the login tools and Metasploit explain availability and risk, and link to the usage guide for their fields.
+For findings, engagements and stored jobs, the guides show command forms. The scanner, login and Metasploit pages focus on interpreting existing results. Each includes an example and a way to review saved records without repeating the action.
 
 ## Recon
 
