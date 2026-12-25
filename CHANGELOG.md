@@ -39,6 +39,12 @@ minor versions may carry feature additions and refinements).
   adds about 57 MB.
 
 ### Fixed
+- `run_nuclei` honours a comma list of severities. nuclei's `-severity`
+  flag takes one level or several, and the docs advertised `high,critical`,
+  but the server only accepted a single exact level. A list was dropped,
+  which scanned every severity instead of the chosen ones, and `high`
+  alone silently skipped critical findings. The server now keeps each valid
+  level from the list and passes them all.
 - `run_dnsx` resolves the name it is given. It passed the name with `-d`,
   which dnsx only takes for brute force and refuses without a wordlist, so
   every call failed. Without a wordlist the name now goes in with `-l`;

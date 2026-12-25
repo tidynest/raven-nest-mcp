@@ -15,12 +15,26 @@ use rmcp::{Peer, RoleServer, model::CallToolResult, schemars};
 pub struct NucleiRequest {
     #[schemars(description = "Target URL or hostname")]
     pub target: String,
-    #[schemars(description = "Severity filter: 'info', 'low', 'medium', 'high', 'critical'")]
+    #[schemars(
+        description = "Severity filter, one level or a comma list, e.g. 'high' or 'high,critical'. Levels: info, low, medium, high, critical"
+    )]
     pub severity: Option<String>,
     #[schemars(description = "Template tags to include (e.g. 'cve,oast)")]
     pub tags: Option<String>,
     #[schemars(description = "Cookie string for authenticated scanning (e.g. 'PHPSESSID=abc123')")]
     pub cookie: Option<String>,
+}
+
+/// Keep only the severity levels nuclei accepts, parsed from a comma list.
+/// nuclei's `-severity` flag takes one level or several (e.g. "high,critical"),
+/// so a caller may pass either. Blanks and unknown tokens are dropped; an empty
+/// result means no filter is applied, which scans every severity.
+fn valid_severities(sev: &str) -> Vec<&str> {
+    const VALID: [&str; 5] = ["info", "low", "medium", "high", "critical"];
+    sev.split(',')
+        .map(str::trim)
+        .filter(|level| VALID.contains(level))
+        .collect()
 }
 
 /// Execute a nuclei scan with optional severity/tag filtering.
@@ -42,11 +56,11 @@ pub async fn run(
 
     let mut args = vec!["-u".to_string(), req.target.clone(), "-jsonl".to_string()];
 
-    // Only apply severity filter if it's a valid nuclei severity value
+    // nuclei's -severity takes a comma list; keep only the levels it accepts.
     if let Some(sev) = &req.severity {
-        let valid = ["info", "low", "medium", "high", "critical"];
-        if valid.contains(&sev.as_str()) {
-            args.extend(["-severity".into(), sev.clone()])
+        let levels = valid_severities(sev);
+        if !levels.is_empty() {
+            args.extend(["-severity".into(), levels.join(",")]);
         }
     }
 
@@ -188,6 +202,16 @@ pub fn structured_nuclei(raw: &str, max_results: usize) -> Option<serde_json::Va
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn valid_severities_keeps_known_levels_from_a_list() {
+        assert_eq!(valid_severities("high"), ["high"]);
+        assert_eq!(valid_severities("high,critical"), ["high", "critical"]);
+        assert_eq!(valid_severities(" high , critical "), ["high", "critical"]);
+        assert_eq!(valid_severities("high,bogus,low"), ["high", "low"]);
+        assert!(valid_severities("bogus").is_empty());
+        assert!(valid_severities("").is_empty());
+    }
 
     #[test]
     fn parse_nuclei_extracts_findings() {
