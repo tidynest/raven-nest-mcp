@@ -7,6 +7,15 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-25
+
+A `run_gitleaks` history scan no longer runs commands from the scanned repo,
+and `msf_exploit` and `msf_auxiliary` refuse `options` that could override an
+approved target. serde_json moves off three advisories. `run_nuclei` honours a
+severity list, `run_hydra` flags a likely any-password target, `run_dnsx`
+resolves plain names, and `run_masscan` reaches a target with no default route.
+Tool count unchanged at 46.
+
 ### Security
 - A `run_gitleaks` history scan could run commands from the scanned repo.
   gitleaks walks history with `git log -p`, which obeys the repo's own
