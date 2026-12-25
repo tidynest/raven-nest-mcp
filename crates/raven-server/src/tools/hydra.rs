@@ -182,6 +182,16 @@ pub fn parse_hydra_output(raw: &str) -> Option<String> {
     }
 
     let mut out = String::new();
+    // run() passes -f, so hydra stops at its first hit. Several hits at once
+    // means parallel tasks all "succeeded", which a target that accepts any
+    // password produces.
+    if creds.len() > 1 {
+        out.push_str(&format!(
+            "WARNING: {} pairs reported despite -f; the target likely accepts \
+             any password. Treat these as unverified.\n",
+            creds.len()
+        ));
+    }
     if !creds.is_empty() {
         out.push_str(&format!("{} credential(s) found:\n", creds.len()));
         for c in &creds {
@@ -259,8 +269,18 @@ mod tests {
         assert!(result.contains("password: password123"));
         assert!(result.contains("login: root"));
         assert!(result.contains("2 valid passwords found"));
+        assert!(result.contains("WARNING: 2 pairs reported despite -f"));
         assert!(!result.contains("[DATA]"));
         assert!(!result.contains("[STATUS]"));
+    }
+
+    #[test]
+    fn parse_hydra_single_hit_has_no_warning() {
+        let raw = r#"[22][ssh] host: 10.0.0.1   login: admin   password: password123
+1 of 1 target successfully completed, 1 valid password found"#;
+        let result = parse_hydra_output(raw).unwrap();
+        assert!(result.contains("1 credential(s) found:"));
+        assert!(!result.contains("WARNING"));
     }
 
     #[test]
