@@ -166,10 +166,28 @@ Each one ***must sit under*** one of
 - `/usr/lib/`,
 - the configured `output_dir`.
 
-Paths containing `..` are rejected.
+Paths containing `..` are rejected, and so are the server's own ***audit log and
+cookie file***, also through a symlink. A tool sends every line of a wordlist to
+its target, so those lines would leave the machine.
 
 A wordlist or hash file that does not exist is ***refused before launch***,
 with an error that names the missing path.
+
+**The `source_path` of `attach_evidence` has a narrower rule**, since the copy
+ends up next to a report. It must be a regular file inside `output_dir` after
+every symlink is resolved, so `/usr/share/` does not count. The audit log and
+the cookie file are refused here too.
+
+Files that can hold ***cracked passwords*** are also refused, by name and in any
+letter case:
+- names that end in `.pot` or `.potfile`, such as the `john.pot` that `run_john`
+  writes to `output_dir`, and `hashcat.potfile`,
+- `john.log`.
+
+A symlink is refused if its own name or the name it leads to is one of these. ***This
+is a check on the name***, so a copy under another name still passes, and so does the
+output file of hashcat, which can have any name. Any other file in `output_dir` is
+accepted, also one that belongs to another engagement.
 
 **A repo scanned by gitleaks cannot run commands.** A `.git` pulled from a
 target's web server is written by the target. In history mode gitleaks runs
@@ -480,9 +498,10 @@ The target is kept otherwise.
   it. The line is written when the launch returns, so `completed` means
   msfrpcd accepted the job, not that the exploit worked. `msf_sessions`
   records the session ID and the command sent to it.
-- **Saving and deleting findings, and generating reports**, with the finding
-  ID or the report path. Finding descriptions and evidence are not copied
-  into the log.
+- **Saving and deleting findings, changing a severity or a status, attaching
+  evidence, and generating reports**, with the finding ID, the name of the
+  attached file or the report path. Finding descriptions, evidence and
+  override reasons are not copied into the log.
 
 **What is not logged:**
 
@@ -514,22 +533,27 @@ Everything the server keeps lives under `output_dir`:
 |------|----------|
 | `audit.log` | the audit log |
 | `findings/` | one JSON file per finding |
+| `evidence/{finding_id}/` | files attached to a finding, removed with it |
 | `targets/` | one JSON file per discovered host |
 | `scans/` | output and metadata of background scans |
 | `report-*.md` and other formats | generated reports |
 | `session_cookies.json` | the `http_request` cookie jar |
-| `engagements/{name}/` | findings, targets and reports for a named engagement |
+| `engagements/{name}/` | findings, evidence, targets and reports for a named engagement |
 
 **File modes:**
-- `output_dir`, `findings/`, `targets/`, `scans/` and `engagements/` with
+- `output_dir`, `findings/`, `evidence/`, `targets/`, `scans/` and `engagements/` with
   each engagement's own directories are created with mode `0700`,
-- findings, target records, reports, scan files, the cookie file and the
+- findings, evidence files, target records, reports, scan files, the cookie file and the
   audit log are written with mode `0600`. A file an older version left with a
   looser mode is set back to `0600` when it is next written.
 
 A directory's mode is set when it is created. ***An existing directory keeps
 whatever mode it had***. At startup the server logs a warning on stderr when
 group or other can access `output_dir`.
+
+**An evidence file can hold what the target sent**. Reports link to it and
+never embed it. An HTML file runs its scripts when you open it in a browser, so
+***look at one in a text editor*** if you do not trust it.
 
 **The default `output_dir` is `/tmp/raven-nest`**. `/tmp` is shared with every
 user on the machine and is usually cleared on reboot.

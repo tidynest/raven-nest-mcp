@@ -7,10 +7,12 @@
 //!
 //! - [`finding`] - Data types: [`Finding`](finding::Finding),
 //!   [`FindingMeta`](finding::FindingMeta), [`Severity`](finding::Severity).
+//! - [`evidence`] - Evidence files attached to findings, one directory each.
 //! - [`store`] - File-per-finding persistence with an in-memory index.
 //!   Handles legacy migration from the old single-file format.
 //! - [`targets`] - Host/service discovery tracking across scans
 //!   (file-per-host, merged on re-scan).
+//! - [`templates`] - Ready-made texts for common vulnerabilities.
 //! - [`markdown`], [`json`], [`sarif`], [`html`] - Report generators, one per
 //!   output format. Each exposes `generate_report(&[&Finding], title) -> String`.
 //! - [`summary`] - Shared severity-count / overall-risk / tool-list helpers used
@@ -18,6 +20,7 @@
 //! - [`report`] - [`ReportFormat`](report::ReportFormat) selector mapping a
 //!   format name to its generator and file extension.
 
+pub mod evidence;
 pub mod finding;
 pub mod html;
 pub mod json;
@@ -27,3 +30,4 @@ pub mod sarif;
 pub mod store;
 pub(crate) mod summary;
 pub mod targets;
+pub mod templates;

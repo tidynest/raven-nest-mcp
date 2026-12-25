@@ -114,6 +114,7 @@ pub fn read(
                         "id": m.id,
                         "title": m.title,
                         "severity": m.severity.to_string(),
+                        "status": m.status,
                         "target": m.target,
                         "tool": m.tool,
                     })
@@ -211,6 +212,7 @@ mod tests {
 
         let index = read("raven://findings", &store, &scans).unwrap();
         assert!(text_of(&index).contains("Reflected XSS"));
+        assert!(text_of(&index).contains("\"status\": \"Open\""));
 
         let one = read(&format!("raven://findings/{id}"), &store, &scans).unwrap();
         assert!(text_of(&one).contains("app.example.com"));

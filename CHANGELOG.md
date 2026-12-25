@@ -16,6 +16,10 @@ minor versions may carry feature additions and refinements).
 - The Docker examples pass `--init`. Without it, client 0.5.0 hung on exit
   and left the container running.
 
+### Reporting
+- Add severity corrections, status history and evidence attachments. Protect audit logs and cookie files from use as inputs. Block password files by name when attaching evidence.
+- Support finding templates, project-specific text fields and open-finding severity checks in reports. SARIF now uses the package version and accounts for severity corrections.
+
 ## [0.5.1] - 2026-12-25
 
 A `run_gitleaks` history scan no longer runs commands from the scanned repo,

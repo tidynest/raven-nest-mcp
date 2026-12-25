@@ -14,13 +14,13 @@ descriptive error rather than silently ignored, which both catches LLM
 parameter hallucination and prevents unexpected arguments from being smuggled
 into a tool call.
 
-The 46 endpoints break down as: 22 wrapped security tools, 6 Metasploit tools
-(gated), `ping_target` + `http_request`, 5 scan-management tools, 6
+The 49 endpoints break down as: 22 wrapped security tools, 6 Metasploit tools
+(gated), `ping_target` + `http_request`, 5 scan-management tools, 9
 finding/report tools, 2 engagement tools, and 3 target-discovery tools
 (`get_target_info`, `list_targets`, `diff_scans`).
 
 ```ts
-// Raven Nest MCP declared tool surface (46 tools).
+// Raven Nest MCP declared tool surface (49 tools).
 // Every tool input schema is strict: additionalProperties: false.
 const tools = [
   { name: "ping_target", description: "Ping target for connectivity check" },
@@ -62,6 +62,9 @@ const tools = [
   { name: "list_findings", description: "List findings by severity" },
   { name: "list_findings_by_scan", description: "List findings for a scan ID" },
   { name: "delete_finding", description: "Delete finding" },
+  { name: "override_severity", description: "Override a finding's severity with a reason" },
+  { name: "set_finding_status", description: "Mark a finding remediated or open, with retest evidence" },
+  { name: "attach_evidence", description: "Attach an evidence file to a finding, from text or a file in the output directory" },
   { name: "generate_report", description: "Generate pentest report" },
   { name: "set_engagement", description: "Switch the active engagement (separate findings + report scope per client/target); creates it on first use" },
   { name: "list_engagements", description: "List engagements and show which is active" },

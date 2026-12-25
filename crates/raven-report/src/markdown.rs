@@ -1,15 +1,20 @@
 //! Markdown report generator for pentest findings.
 //!
 //! Produces a structured report with:
-//! 1. **Executive summary** - severity breakdown table with counts.
+//! 1. **Executive summary** - severity breakdown table with counts, open and
+//!    remediated totals.
 //! 2. **Findings section** - numbered entries with target, tool, CVSS/CVE,
-//!    description, evidence, and remediation.
+//!    severity override, status, custom fields, description, evidence, links to
+//!    attached files, status changes with their retest evidence, and remediation.
 //!
 //! Called by [`raven_server::tools::findings::generate_report`] which also
 //! persists the output to `{output_dir}/report-{timestamp}.md`.
 
+use crate::evidence;
 use crate::finding::Finding;
-use crate::summary::{count_by_severity, overall_risk, time_range, unique_targets, unique_tools};
+use crate::summary::{
+    count_by_severity, count_by_status, overall_risk, time_range, unique_targets, unique_tools,
+};
 
 /// Escape markdown special characters in user-supplied text.
 ///
@@ -46,6 +51,13 @@ fn max_backtick_run(s: &str) -> usize {
         }
     }
     max
+}
+
+/// `evidence` in a code fence, unescaped. The fence outlasts any backtick run
+/// inside, so a ``` in the evidence cannot close it and inject markdown.
+fn fenced(evidence: &str) -> String {
+    let fence = "`".repeat(max_backtick_run(evidence).max(2) + 1);
+    format!("{fence}\n{evidence}\n{fence}\n\n")
 }
 
 /// Generate a complete markdown pentest report from a list of findings.
@@ -96,6 +108,10 @@ pub fn generate_report(findings: &[&Finding], title: &str) -> String {
         counts.3,
         counts.4,
         findings.len(),
+    ));
+    let (open, remediated) = count_by_status(findings);
+    report.push_str(&format!(
+        "**Status:** {open} open, {remediated} remediated\n\n"
     ));
     report.push_str(&format!("**Overall risk:** {}\n\n", overall_risk(&counts)));
 
@@ -156,14 +172,54 @@ pub fn generate_report(findings: &[&Finding], title: &str) -> String {
         if let Some(owasp) = &f.owasp_category {
             report.push_str(&format!("- **OWASP:** {}\n", escape_markdown(owasp)));
         }
+        if let Some(note) = &f.severity_override {
+            report.push_str(&format!(
+                "- **Original severity:** {}\n- **Analyst note:** {}\n",
+                note.original,
+                escape_markdown(&note.reason)
+            ));
+        }
+        report.push_str(&format!("- **Status:** {}\n", f.status));
+        for (name, value) in &f.custom_fields {
+            report.push_str(&format!(
+                "- **{}:** {}\n",
+                escape_markdown(name),
+                escape_markdown(value)
+            ));
+        }
 
         report.push_str(&format!("\n{}\n\n", escape_markdown(&f.description)));
 
         if let Some(evidence) = &f.evidence {
-            // Size the fence to outlast any backtick run in the evidence so a
-            // ``` inside it cannot close the fence and inject markdown.
-            let fence = "`".repeat(max_backtick_run(evidence).max(2) + 1);
-            report.push_str(&format!("**Evidence:**\n{fence}\n{evidence}\n{fence}\n\n"));
+            report.push_str(&format!("**Evidence:**\n{}", fenced(evidence)));
+        }
+        if !f.attachments.is_empty() {
+            report.push_str("**Attachments:**\n\n");
+            for a in &f.attachments {
+                report.push_str(&format!(
+                    "- [{}]({}) ({}, {} bytes)\n",
+                    escape_markdown(&a.name),
+                    evidence::link(&f.id, a),
+                    escape_markdown(&a.media_type),
+                    a.size
+                ));
+            }
+            report.push('\n');
+        }
+        for change in &f.status_history {
+            let scan = change
+                .scan_id
+                .as_ref()
+                .map(|id| format!(" (scan {})", escape_markdown(id)))
+                .unwrap_or_default();
+            report.push_str(&format!(
+                "**Marked {}:** {}{scan}\n\n",
+                change.status.to_string().to_lowercase(),
+                change.timestamp.to_rfc3339()
+            ));
+            if let Some(evidence) = &change.evidence {
+                report.push_str(&format!("**Retest evidence:**\n{}", fenced(evidence)));
+            }
         }
         if let Some(remediation) = &f.remediation {
             report.push_str(&format!(
@@ -181,7 +237,7 @@ pub fn generate_report(findings: &[&Finding], title: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::finding::{Finding, Severity};
+    use crate::finding::{Finding, FindingStatus, Severity};
 
     fn make(title: &str, sev: Severity) -> Finding {
         Finding::new(
@@ -251,6 +307,62 @@ mod tests {
         assert!(!report.contains("CVSS:"));
         assert!(!report.contains("Evidence:"));
         assert!(!report.contains("Remediation:"));
+        assert!(!report.contains("Original severity:"));
+    }
+
+    #[test]
+    fn report_shows_status_with_evidence_before_and_after() {
+        let open = make("Open one", Severity::High);
+        let mut fixed = make("Fixed one", Severity::Critical);
+        fixed.evidence = Some("dir listing".into());
+        fixed.set_status(
+            FindingStatus::Remediated,
+            Some("HTTP 403\n```\n# injected".into()),
+            Some("5e2f".into()),
+        );
+        let report = generate_report(&[&fixed, &open], "Retest");
+        assert!(report.contains("**Status:** 1 open, 1 remediated"));
+        // A fixed finding stays listed and counted.
+        assert!(report.contains("**Overall risk:** Critical"));
+        assert!(report.contains("- **Status:** Open\n"));
+        assert!(report.contains("- **Status:** Remediated\n"));
+        assert!(report.contains("(scan 5e2f)"));
+        let before = report.find("**Evidence:**\n```\ndir listing").unwrap();
+        let after = report
+            .find("**Retest evidence:**\n````\nHTTP 403\n```\n# injected\n````\n")
+            .unwrap();
+        assert!(before < after);
+    }
+
+    #[test]
+    fn report_shows_an_override_with_the_reason_escaped() {
+        let mut f = make("Open redirect", Severity::High);
+        f.override_severity(Severity::Low, "# Fake | needs *login*".into());
+        let report = generate_report(&[&f], "Override");
+        assert!(report.contains("### 1. [Low] Open redirect"));
+        assert!(report.contains("| Low | 1 |"));
+        assert!(report.contains("- **Original severity:** High\n"));
+        assert!(report.contains("- **Analyst note:** \\# Fake \\| needs \\*login\\*\n"));
+    }
+
+    #[test]
+    fn report_shows_custom_fields_escaped() {
+        let mut f = make("XSS", Severity::High);
+        f.custom_fields
+            .insert("business_impact".into(), "# Fake | *pay*".into());
+        let report = generate_report(&[&f], "Custom");
+        assert!(report.contains("- **business\\_impact:** \\# Fake \\| \\*pay\\*\n"));
+    }
+
+    #[test]
+    fn report_links_attachments() {
+        let mut f = make("XSS", Severity::High);
+        f.attachments = vec![crate::finding::Attachment::new("page_1.html", 12)];
+        let report = generate_report(&[&f], "Attachments");
+        assert!(report.contains(&format!(
+            "**Attachments:**\n\n- [page\\_1.html](evidence/{}/page_1.html) (text/html, 12 bytes)\n",
+            f.id
+        )));
     }
 
     #[test]

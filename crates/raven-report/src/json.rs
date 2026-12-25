@@ -8,7 +8,7 @@
 //! requested format is `json`.
 
 use crate::finding::Finding;
-use crate::summary::{count_by_severity, overall_risk, unique_tools};
+use crate::summary::{count_by_severity, count_by_status, overall_risk, unique_tools};
 
 /// Generate a versioned JSON report from a list of findings.
 ///
@@ -18,6 +18,7 @@ use crate::summary::{count_by_severity, overall_risk, unique_tools};
 /// pre-sorted by severity).
 pub fn generate_report(findings: &[&Finding], title: &str) -> String {
     let counts = count_by_severity(findings);
+    let (open, remediated) = count_by_status(findings);
     let envelope = serde_json::json!({
         "schema_version": "1.0",
         "title": title,
@@ -30,6 +31,10 @@ pub fn generate_report(findings: &[&Finding], title: &str) -> String {
                 "medium": counts.2,
                 "low": counts.3,
                 "info": counts.4,
+            },
+            "status": {
+                "open": open,
+                "remediated": remediated,
             },
             "overall_risk": overall_risk(&counts),
         },
@@ -44,7 +49,7 @@ pub fn generate_report(findings: &[&Finding], title: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::finding::{Finding, Severity};
+    use crate::finding::{Finding, FindingStatus, Severity};
 
     fn make(title: &str, sev: Severity) -> Finding {
         Finding::new(
@@ -71,6 +76,24 @@ mod tests {
         assert_eq!(v["summary"]["counts"]["high"], 1);
         assert_eq!(v["summary"]["overall_risk"], "Critical");
         assert_eq!(v["findings"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn status_and_history_are_reported() {
+        let open = make("RCE", Severity::Critical);
+        let mut fixed = make("SQLi", Severity::High);
+        fixed.set_status(FindingStatus::Remediated, Some("HTTP 403".into()), None);
+        let out = generate_report(&[&open, &fixed], "Retest");
+
+        let v: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+        assert_eq!(v["summary"]["status"]["open"], 1);
+        assert_eq!(v["summary"]["status"]["remediated"], 1);
+        assert_eq!(v["findings"][0]["status"], "Open");
+        assert_eq!(v["findings"][1]["status"], "Remediated");
+        assert_eq!(
+            v["findings"][1]["status_history"][0]["evidence"],
+            "HTTP 403"
+        );
     }
 
     #[test]

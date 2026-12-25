@@ -8,11 +8,13 @@
 //! 5. Formats output via [`error::format_result`](crate::error::format_result).
 //!
 //! Additionally, [`scans`] handles background scan launch/poll/cancel, and
-//! [`findings`] manages finding persistence and report generation.
+//! [`findings`] manages finding persistence and report generation, with
+//! [`evidence`] for the files attached to a finding.
 
 use raven_core::audit::{self, AuditEntry, Outcome};
 use raven_core::{config::RavenConfig, executor};
 use rmcp::model::{CallToolResult, ContentBlock};
+use std::path::Path;
 
 /// Refuse a scan that needs raw sockets unless something provides them: the
 /// server runs as root, the tool goes through `sudo`, or the operator listed
@@ -286,6 +288,29 @@ pub(crate) fn strip_ansi(s: &str) -> String {
     out
 }
 
+/// Files of the server itself, directly under `output_dir`, that hold cookies
+/// or the audit trail. No tool may read them for a caller.
+pub(crate) const PRIVATE_FILES: [&str; 4] = [
+    "audit.log",
+    "audit.log.1",
+    "session_cookies.json",
+    "session_cookies.json.tmp",
+];
+
+/// True if `path` is one of [`PRIVATE_FILES`], as it is written or once every
+/// symlink is resolved.
+pub(crate) fn is_private_file(path: &Path, output_dir: &Path) -> bool {
+    let is_private = |path: &Path, root: &Path| {
+        path.strip_prefix(root)
+            .is_ok_and(|file| PRIVATE_FILES.iter().any(|f| file == Path::new(f)))
+    };
+    is_private(path, output_dir)
+        || matches!(
+            (std::fs::canonicalize(path), std::fs::canonicalize(output_dir)),
+            (Ok(path), Ok(root)) if is_private(&path, &root)
+        )
+}
+
 /// Validate that a file path is within allowed directories.
 ///
 /// Pentesting tools like hydra, john, feroxbuster, and ffuf accept file paths
@@ -293,7 +318,8 @@ pub(crate) fn strip_ansi(s: &str) -> String {
 /// files (e.g. `/etc/shadow`) by passing them as wordlist paths.
 ///
 /// Allowed prefixes: `/usr/share/`, `/usr/lib/`, and the configured `output_dir`.
-/// Rejects paths containing `..` or shell metacharacters.
+/// Rejects paths containing `..` or shell metacharacters, and the server's own
+/// [`PRIVATE_FILES`]: A tool would send each line of a wordlist to its target.
 pub(crate) fn validate_file_path(path: &str, output_dir: &str) -> Result<(), rmcp::ErrorData> {
     if path.is_empty() {
         return Err(rmcp::ErrorData::invalid_params("file path is empty", None));
@@ -332,6 +358,12 @@ pub(crate) fn validate_file_path(path: &str, output_dir: &str) -> Result<(), rmc
             None,
         ));
     }
+    if is_private_file(Path::new(path), Path::new(output_dir)) {
+        return Err(rmcp::ErrorData::invalid_params(
+            "file path must not be the audit log or the cookie file",
+            None,
+        ));
+    }
     Ok(())
 }
 
@@ -342,7 +374,7 @@ pub(crate) fn validate_file_path(path: &str, output_dir: &str) -> Result<(), rmc
 /// terse failure, or as empty output that reads like "nothing found".
 pub(crate) fn require_input_file(path: &str, output_dir: &str) -> Result<(), rmcp::ErrorData> {
     validate_file_path(path, output_dir)?;
-    if !std::path::Path::new(path).is_file() {
+    if !Path::new(path).is_file() {
         return Err(rmcp::ErrorData::invalid_params(
             format!(
                 "file not found: {path} - install it (the default wordlists come from the \
@@ -379,7 +411,7 @@ pub(crate) fn validate_port_spec(spec: &str) -> Result<(), rmcp::ErrorData> {
 
 /// Every line of `{dir}/audit.log` parsed as JSON, for tests.
 #[cfg(test)]
-pub(crate) fn audit_lines(dir: &std::path::Path) -> Vec<serde_json::Value> {
+pub(crate) fn audit_lines(dir: &Path) -> Vec<serde_json::Value> {
     std::fs::read_to_string(dir.join("audit.log"))
         .unwrap_or_default()
         .lines()
@@ -556,6 +588,31 @@ mod path_validation_tests {
         assert!(validate_file_path("", "/tmp/raven-nest").is_err());
     }
 
+    /// Also through a symlink, and also before the file exists.
+    #[test]
+    fn rejects_the_servers_own_private_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap();
+        for name in PRIVATE_FILES {
+            let link = dir.path().join(format!("link-{name}"));
+            std::os::unix::fs::symlink(dir.path().join(name), &link).unwrap();
+            let direct = [format!("{root}/{name}"), format!("{root}/.//{name}")];
+            for path in &direct {
+                assert!(validate_file_path(path, root).is_err(), "{path}");
+            }
+            std::fs::write(&direct[0], "x").unwrap();
+            for path in direct.iter().map(String::as_str).chain(link.to_str()) {
+                let err = require_input_file(path, root).unwrap_err();
+                assert!(err.message.contains("audit log"), "{path}: {err:?}");
+            }
+        }
+        // The same name in another folder is an ordinary file.
+        let other = dir.path().join("evidence");
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(other.join("audit.log"), "x").unwrap();
+        assert!(require_input_file(&format!("{root}/evidence/audit.log"), root).is_ok());
+    }
+
     #[test]
     fn rejects_home_directory() {
         assert!(validate_file_path("/home/user/wordlist.txt", "/tmp/raven-nest").is_err());
@@ -615,6 +672,7 @@ pub mod dnsrecon;
 pub mod dnsx;
 pub mod engagement;
 pub mod enum4linux_ng;
+pub mod evidence;
 pub mod extract;
 pub mod feroxbuster;
 pub mod ffuf;

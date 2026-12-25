@@ -9,12 +9,15 @@
 //! - The in-memory index avoids O(n) disk reads for listing.
 //! - Deletes are a single `fs::remove_file` with no rewrite.
 //!
+//! Evidence files sit outside that directory, see [`evidence`](crate::evidence).
+//!
 //! On first run, any legacy `findings.json` in the parent directory is
 //! automatically migrated to individual files and renamed to `.migrated`.
 //!
 //! Consumed by `raven-server::tools::findings` via `RwLock<FindingStore>`.
 
-use crate::finding::{Finding, FindingMeta};
+use crate::evidence::{self, EvidenceError};
+use crate::finding::{Attachment, Finding, FindingMeta, FindingStatus, Severity};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -125,16 +128,7 @@ impl FindingStore {
     /// and [`list_by_scan`](Self::list_by_scan) calls see this finding.
     pub fn insert(&mut self, finding: Finding) -> Result<String, String> {
         let id = finding.id.clone();
-        let path = self.finding_path(&id);
-        let json = serde_json::to_string_pretty(&finding).map_err(|e| e.to_string())?;
-        // Write to a temp file then atomically rename, so a crash or full disk
-        // mid-write can't leave a truncated JSON that the loader silently drops
-        // (rename is atomic within the same directory). The loader only reads
-        // `.json`, so a leftover `.json.tmp` from a crash is ignored.
-        // NOTE: no fsync - rename prevents truncation; surviving power-loss of
-        // the last write isn't worth the dir-sync cost for a findings store.
-        raven_core::safety::write_file_atomic_secure(&path, json)
-            .map_err(|e| format!("disk write failed: {e}"))?;
+        self.write(&id, &finding)?;
         let fp = fingerprint(
             &finding.tool,
             &finding.target,
@@ -156,7 +150,8 @@ impl FindingStore {
     /// Insert a finding unless an identical one (same fingerprint) already exists.
     ///
     /// Returns `(id, inserted)`: when a duplicate is found, the existing finding's
-    /// ID is returned with `inserted = false` and nothing is written; otherwise the
+    /// ID is returned with `inserted = false` and nothing is written, so one marked
+    /// remediated stays that way ([`meta`](Self::meta) has its status); otherwise the
     /// finding is inserted via [`insert`](Self::insert) and `(new_id, true)` returned.
     /// Intended for auto-extracted findings, where the same vuln may surface across
     /// multiple scans.
@@ -174,6 +169,110 @@ impl FindingStore {
         Ok((id, true))
     }
 
+    /// Override a finding's severity, with the reason. `None` if not found.
+    ///
+    /// The severity it was saved with stays on record, also after a second
+    /// override. See [`SeverityOverride`](crate::finding::SeverityOverride).
+    pub fn override_severity(
+        &mut self,
+        id: &str,
+        severity: Severity,
+        reason: String,
+    ) -> Result<Option<Finding>, String> {
+        let updated = self.update(id, |f| {
+            f.override_severity(severity, reason);
+            true
+        })?;
+        Ok(updated.map(|(finding, _)| finding))
+    }
+
+    /// Move a finding to `status`, with the evidence of the retest and the scan
+    /// it ran as. `None` if not found.
+    ///
+    /// The flag is `false`, and nothing is written, when the finding already has
+    /// that status.
+    pub fn set_status(
+        &mut self,
+        id: &str,
+        status: FindingStatus,
+        evidence: Option<String>,
+        scan_id: Option<String>,
+    ) -> Result<Option<(Finding, bool)>, String> {
+        self.update(id, |f| f.set_status(status, evidence, scan_id))
+    }
+
+    /// Save `data` as the evidence file `name` of a finding and record it there.
+    /// `None` if not found.
+    ///
+    /// When the finding cannot be updated, the file is removed again.
+    pub fn attach_evidence(
+        &mut self,
+        id: &str,
+        name: &str,
+        data: &[u8],
+    ) -> Result<Option<(Finding, Attachment)>, EvidenceError> {
+        let Some(finding) = self.load(id).map_err(EvidenceError::Failed)? else {
+            return Ok(None);
+        };
+        let attachment = Attachment::new(name, data.len() as u64);
+        evidence::check(&attachment, &finding.attachments)?;
+        let path = evidence::save(self.base_dir(), id, name, data)?;
+
+        let added = attachment.clone();
+        let updated = self.update(id, |f| {
+            f.attachments.push(added);
+            true
+        });
+        match updated {
+            Ok(updated) => Ok(updated.map(|(finding, _)| (finding, attachment))),
+            Err(e) => {
+                if let Err(e) = fs::remove_file(&path) {
+                    tracing::warn!("failed to remove {}: {e}", path.display());
+                }
+                Err(EvidenceError::Failed(e))
+            }
+        }
+    }
+
+    /// Load a finding that the index knows, or `None` if it does not.
+    fn load(&self, id: &str) -> Result<Option<Finding>, String> {
+        if !self.index.contains_key(id) {
+            return Ok(None);
+        }
+        // get() also rejects a non-UUID ID, so none reaches a path.
+        self.get(id)
+            .map(Some)
+            .ok_or_else(|| format!("finding {id} cannot be read from disk"))
+    }
+
+    /// Apply `edit` to a stored finding, on disk first and then in the index.
+    /// `edit` says whether it changed anything, and only then is it stored.
+    /// Returns the finding and that answer, or `None` if not found.
+    ///
+    /// Private because `edit` must leave the ID, scan ID and the fields behind
+    /// [`fingerprint`] alone: `by_scan` and `seen` are not rebuilt here.
+    fn update(
+        &mut self,
+        id: &str,
+        edit: impl FnOnce(&mut Finding) -> bool,
+    ) -> Result<Option<(Finding, bool)>, String> {
+        let Some(mut finding) = self.load(id)? else {
+            return Ok(None);
+        };
+        let changed = edit(&mut finding);
+        if changed {
+            self.write(id, &finding)?;
+            self.index
+                .insert(id.to_owned(), FindingMeta::from(&finding));
+        }
+        Ok(Some((finding, changed)))
+    }
+
+    /// Metadata of one finding, from the in-memory index.
+    pub fn meta(&self, id: &str) -> Option<&FindingMeta> {
+        self.index.get(id)
+    }
+
     /// Load the full finding from disk by ID. Returns `None` if not found.
     pub fn get(&self, id: &str) -> Option<Finding> {
         // Reject non-UUID IDs to prevent path traversal via finding_path()
@@ -188,13 +287,24 @@ impl FindingStore {
         serde_json::from_str(&content).ok()
     }
 
-    /// Delete a finding from disk and the in-memory index. Returns `true` if found.
+    /// Delete a finding from disk and the in-memory index, with its evidence
+    /// files. Returns `true` if found.
+    ///
+    /// The evidence goes first. If that fails the finding stays as it is, so the
+    /// deletion can be tried again and no evidence is left without its finding.
     ///
     /// Also evicts the finding's dedup fingerprint and its entry in the scan
     /// reverse-index, so a deleted finding can later be re-inserted as new.
     pub fn delete(&mut self, id: &str) -> bool {
         // Reject non-UUID IDs to prevent path traversal via finding_path()
         if uuid::Uuid::parse_str(id).is_err() {
+            return false;
+        }
+        if !self.index.contains_key(id) {
+            return false;
+        }
+        if let Err(e) = evidence::remove(self.base_dir(), id) {
+            tracing::warn!("evidence of finding {id} not removed, finding kept: {e}");
             return false;
         }
         // Pull metadata from the in-memory index BEFORE removing, so eviction of
@@ -298,6 +408,19 @@ impl FindingStore {
             .unwrap_or(self.findings_dir.as_path())
     }
 
+    /// Write a finding to `{id}.json`.
+    fn write(&self, id: &str, finding: &Finding) -> Result<(), String> {
+        let json = serde_json::to_string_pretty(finding).map_err(|e| e.to_string())?;
+        // Write to a temp file then atomically rename, so a crash or full disk
+        // mid-write can't leave a truncated JSON that the loader silently drops
+        // (rename is atomic within the same directory). The loader only reads
+        // `.json`, so a leftover `.json.tmp` from a crash is ignored.
+        // NOTE: no fsync - rename prevents truncation; surviving power-loss of
+        // the last write isn't worth the dir-sync cost for a findings store.
+        raven_core::safety::write_file_atomic_secure(self.finding_path(id), json)
+            .map_err(|e| format!("disk write failed: {e}"))
+    }
+
     /// Build the filesystem path for a finding's JSON file.
     fn finding_path(&self, id: &str) -> PathBuf {
         self.findings_dir.join(format!("{id}.json"))
@@ -344,7 +467,6 @@ impl FindingStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::finding::Severity;
 
     fn make_finding(title: &str, severity: Severity) -> Finding {
         Finding::new(
@@ -679,6 +801,262 @@ mod tests {
         let f: Finding = serde_json::from_value(legacy).unwrap();
         assert_eq!(f.source, crate::finding::FindingSource::Manual);
         assert_eq!(f.scan_id, None);
+        assert_eq!(f.severity_override, None);
+        assert_eq!(f.status, FindingStatus::Open);
+        assert!(f.status_history.is_empty());
+        assert!(f.custom_fields.is_empty());
+        assert!(f.attachments.is_empty());
+    }
+
+    #[test]
+    fn status_changes_are_kept_in_order_and_survive_reopening() {
+        let (mut store, dir) = test_store();
+        let id = store.insert(make_finding("x", Severity::High)).unwrap();
+        let scan_id = uuid::Uuid::new_v4().to_string();
+
+        let (_, changed) = store
+            .set_status(
+                &id,
+                FindingStatus::Remediated,
+                Some("port closed".into()),
+                Some(scan_id.clone()),
+            )
+            .unwrap()
+            .unwrap();
+        assert!(changed);
+        // The same status again adds no row.
+        let (_, changed) = store
+            .set_status(&id, FindingStatus::Remediated, Some("again".into()), None)
+            .unwrap()
+            .unwrap();
+        assert!(!changed);
+        assert_eq!(store.meta(&id).unwrap().status, FindingStatus::Remediated);
+        store
+            .set_status(&id, FindingStatus::Open, None, None)
+            .unwrap();
+
+        let reopened = FindingStore::new(dir.path().join("findings")).unwrap();
+        assert_eq!(reopened.meta(&id).unwrap().status, FindingStatus::Open);
+        let history = reopened.get(&id).unwrap().status_history;
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].status, FindingStatus::Remediated);
+        assert_eq!(history[0].evidence.as_deref(), Some("port closed"));
+        assert_eq!(history[0].scan_id, Some(scan_id));
+        assert_eq!(history[1].status, FindingStatus::Open);
+    }
+
+    #[test]
+    fn status_of_an_unknown_id_is_not_set() {
+        let (mut store, _dir) = test_store();
+        let unknown = uuid::Uuid::new_v4().to_string();
+        for id in [unknown.as_str(), "../../etc/passwd"] {
+            let result = store.set_status(id, FindingStatus::Remediated, None, None);
+            assert!(result.unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn insert_dedup_does_not_reopen_a_remediated_finding() {
+        let (mut store, _dir) = test_store();
+        let id = store.insert(make_finding("x", Severity::High)).unwrap();
+        store
+            .set_status(&id, FindingStatus::Remediated, None, None)
+            .unwrap();
+        let again = store
+            .insert_dedup(make_finding("x", Severity::High))
+            .unwrap();
+        assert_eq!(again, (id.clone(), false));
+        assert_eq!(store.meta(&id).unwrap().status, FindingStatus::Remediated);
+        assert_eq!(store.get(&id).unwrap().status_history.len(), 1);
+    }
+
+    #[test]
+    fn override_changes_the_order_and_survives_reopening() {
+        let (mut store, dir) = test_store();
+        let scan_id = uuid::Uuid::new_v4().to_string();
+        let mut low = make_finding("low", Severity::Low);
+        low.scan_id = Some(scan_id.clone());
+        let saved_at = low.timestamp;
+        let id = store.insert(low).unwrap();
+        store.insert(make_finding("high", Severity::High)).unwrap();
+        assert_eq!(store.list()[0].title, "high");
+
+        store
+            .override_severity(&id, Severity::Critical, "reaches payroll".into())
+            .unwrap()
+            .expect("the finding exists");
+        assert_eq!(store.list()[0].title, "low");
+
+        let mut reopened = FindingStore::new(dir.path().join("findings")).unwrap();
+        for store in [&mut store, &mut reopened] {
+            assert_eq!(store.list()[0].severity, Severity::Critical);
+            assert_eq!(store.list_by_scan(&scan_id).len(), 1);
+            let f = store.get(&id).unwrap();
+            assert_eq!(f.timestamp, saved_at);
+            let note = f.severity_override.unwrap();
+            assert_eq!(note.original, Severity::Low);
+            assert_eq!(note.reason, "reaches payroll");
+            // Still the same finding to the dedup index.
+            let again = store
+                .insert_dedup(make_finding("low", Severity::Low))
+                .unwrap();
+            assert_eq!(again, (id.clone(), false));
+        }
+    }
+
+    #[test]
+    fn a_second_override_keeps_the_first_original() {
+        let (mut store, _dir) = test_store();
+        let id = store.insert(make_finding("x", Severity::High)).unwrap();
+        for (severity, reason) in [(Severity::Low, "first"), (Severity::Medium, "second")] {
+            store
+                .override_severity(&id, severity, reason.into())
+                .unwrap();
+        }
+        let f = store.get(&id).unwrap();
+        assert_eq!(f.severity, Severity::Medium);
+        let note = f.severity_override.unwrap();
+        assert_eq!(note.original, Severity::High);
+        assert_eq!(note.reason, "second");
+    }
+
+    #[test]
+    fn override_of_an_unknown_id_changes_nothing() {
+        let (mut store, _dir) = test_store();
+        let unknown = uuid::Uuid::new_v4().to_string();
+        for id in [unknown.as_str(), "../../etc/passwd"] {
+            let result = store.override_severity(id, Severity::Low, "r".into());
+            assert!(result.unwrap().is_none());
+        }
+        assert!(store.list().is_empty());
+    }
+
+    #[test]
+    fn a_failed_write_leaves_the_index_alone() {
+        let (mut store, _dir) = test_store();
+        let id = store.insert(make_finding("x", Severity::High)).unwrap();
+        // A directory in the place of the temp file makes the write fail.
+        fs::create_dir(store.findings_dir.join(format!("{id}.json.tmp"))).unwrap();
+        assert!(
+            store
+                .override_severity(&id, Severity::Low, "r".into())
+                .is_err()
+        );
+        assert_eq!(store.list()[0].severity, Severity::High);
+        assert_eq!(store.get(&id).unwrap().severity, Severity::High);
+    }
+
+    #[test]
+    fn evidence_is_owner_only_recorded_and_survives_reopening() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &std::path::Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let (mut store, dir) = test_store();
+        let id = store.insert(make_finding("x", Severity::High)).unwrap();
+        store
+            .attach_evidence(&id, "response.txt", b"HTTP 200")
+            .unwrap()
+            .expect("the finding exists");
+
+        let evidence_dir = evidence::finding_dir(dir.path(), &id);
+        let file = evidence_dir.join("response.txt");
+        assert_eq!(fs::read(&file).unwrap(), b"HTTP 200");
+        assert_eq!(mode(&dir.path().join("evidence")), 0o700);
+        assert_eq!(mode(&evidence_dir), 0o700);
+        assert_eq!(mode(&file), 0o600);
+
+        let reopened = FindingStore::new(dir.path().join("findings")).unwrap();
+        let attached = reopened.get(&id).unwrap().attachments;
+        assert_eq!(attached.len(), 1);
+        assert_eq!(attached[0].name, "response.txt");
+        assert_eq!(attached[0].size, 8);
+        assert_eq!(attached[0].media_type, "text/plain");
+    }
+
+    #[test]
+    fn evidence_never_replaces_a_file() {
+        let (mut store, dir) = test_store();
+        let id = store.insert(make_finding("x", Severity::High)).unwrap();
+        store.attach_evidence(&id, "a.txt", b"first").unwrap();
+        // A file the finding does not know about is left alone too.
+        let evidence_dir = evidence::finding_dir(dir.path(), &id);
+        fs::write(evidence_dir.join("b.txt"), "first").unwrap();
+        for name in ["a.txt", "b.txt"] {
+            let result = store.attach_evidence(&id, name, b"second");
+            assert!(matches!(result, Err(EvidenceError::BadName(_))), "{name}");
+            assert_eq!(fs::read(evidence_dir.join(name)).unwrap(), b"first");
+        }
+        assert_eq!(store.get(&id).unwrap().attachments.len(), 1);
+    }
+
+    #[test]
+    fn evidence_of_an_unknown_id_is_not_saved() {
+        let (mut store, dir) = test_store();
+        let unknown = uuid::Uuid::new_v4().to_string();
+        for id in [unknown.as_str(), "../findings"] {
+            assert!(store.attach_evidence(id, "a", b"x").unwrap().is_none());
+        }
+        assert!(!dir.path().join("evidence").exists());
+    }
+
+    #[test]
+    fn evidence_file_is_removed_when_the_finding_is_not_updated() {
+        let (mut store, dir) = test_store();
+        let id = store.insert(make_finding("x", Severity::High)).unwrap();
+        // A directory in the place of the temp file makes the update fail.
+        fs::create_dir(store.findings_dir.join(format!("{id}.json.tmp"))).unwrap();
+        let result = store.attach_evidence(&id, "a.txt", b"x");
+        assert!(matches!(result, Err(EvidenceError::Failed(_))));
+        assert!(
+            !evidence::finding_dir(dir.path(), &id)
+                .join("a.txt")
+                .exists()
+        );
+        assert!(store.get(&id).unwrap().attachments.is_empty());
+    }
+
+    #[test]
+    fn delete_removes_only_the_evidence_of_that_finding() {
+        let (mut store, dir) = test_store();
+        let gone = store.insert(make_finding("gone", Severity::High)).unwrap();
+        let kept = store.insert(make_finding("kept", Severity::High)).unwrap();
+        for id in [&gone, &kept] {
+            store.attach_evidence(id, "a.txt", b"x").unwrap();
+        }
+        assert!(store.delete(&gone));
+        assert!(!evidence::finding_dir(dir.path(), &gone).exists());
+        assert!(
+            evidence::finding_dir(dir.path(), &kept)
+                .join("a.txt")
+                .exists()
+        );
+    }
+
+    #[test]
+    fn evidence_symlinks_are_not_followed() {
+        use std::os::unix::fs::symlink;
+        let outside = tempfile::tempdir().unwrap();
+        let precious = outside.path().join("precious.txt");
+        fs::write(&precious, "x").unwrap();
+        let (mut store, dir) = test_store();
+
+        // A link in the place of the finding's own directory.
+        let id = store.insert(make_finding("one", Severity::High)).unwrap();
+        fs::create_dir(dir.path().join("evidence")).unwrap();
+        symlink(outside.path(), evidence::finding_dir(dir.path(), &id)).unwrap();
+        assert!(store.attach_evidence(&id, "a.txt", b"x").is_err());
+        assert!(store.delete(&id));
+        assert!(precious.exists());
+
+        // A link in the place of the whole evidence directory.
+        let id = store.insert(make_finding("two", Severity::High)).unwrap();
+        fs::remove_dir(dir.path().join("evidence")).unwrap();
+        symlink(outside.path(), dir.path().join("evidence")).unwrap();
+        fs::create_dir(outside.path().join(&id)).unwrap();
+        assert!(store.attach_evidence(&id, "a.txt", b"x").is_err());
+        assert!(!store.delete(&id));
+        assert!(outside.path().join(&id).exists());
+        // The finding stays, so the deletion can be tried again.
+        assert!(store.get(&id).is_some());
     }
 
     #[test]

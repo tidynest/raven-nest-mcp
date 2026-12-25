@@ -124,3 +124,12 @@ output_dir = "/tmp/raven-nest"
 # Requires the `nxc` binary on PATH (or set [safety.tool_paths].nxc).
 # [netexec]
 # enabled = true
+
+# Custom finding fields. None by default, and save_finding refuses a field that
+# is not declared here. Names use lowercase letters, digits and '_'. The list of
+# an engagement replaces the global one while that engagement is active. Quote
+# an engagement name that has a dot in it.
+# [findings]
+# custom_fields = ["business_impact"]
+# [findings.engagements.acme]
+# custom_fields = ["business_impact", "affected_users"]

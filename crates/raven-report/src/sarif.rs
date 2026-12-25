@@ -16,14 +16,18 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 const DRIVER_NAME: &str = "Raven Nest";
 const DRIVER_URI: &str = "https://github.com/tidynest/raven-nest-mcp";
-const DRIVER_VERSION: &str = "0.1.0";
+const DRIVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Generate a SARIF 2.1.0 document from a list of findings.
 ///
 /// Builds one `rule` per unique rule id and one `result` per finding. Each
 /// result references its rule by index. SARIF `level` is derived from the
 /// finding severity (CVSS does NOT influence level - it is surfaced as the
-/// `security-severity` rule property instead).
+/// `security-severity` property instead).
+///
+/// A shared rule is built from the first finding that uses it, the most severe
+/// one when `findings` is sorted. Each result also carries its own
+/// `security-severity`, since an override can set it apart from its siblings.
 pub fn generate_report(findings: &[&Finding], _title: &str) -> String {
     // Build deduplicated rules, remembering each rule id's index.
     let mut rules: Vec<serde_json::Value> = Vec::new();
@@ -86,13 +90,19 @@ fn slugify(s: &str) -> String {
 }
 
 /// SARIF `security-severity` string. CVSS if present, else mapped from severity.
+/// A CVSS score speaks for the original severity, so it is passed over once an
+/// analyst has moved the finding to another one.
 ///
 /// Code-scanning consumers read this as a string, so a numeric CVSS is rendered
 /// as text and the severity fallback uses canonical band midpoints.
 fn security_severity(f: &Finding) -> String {
+    let moved = f
+        .severity_override
+        .as_ref()
+        .is_some_and(|note| note.original != f.severity);
     match f.cvss {
-        Some(cvss) => format!("{cvss:.1}"),
-        None => match f.severity {
+        Some(cvss) if !moved => format!("{cvss:.1}"),
+        _ => match f.severity {
             Severity::Critical => "9.5",
             Severity::High => "8.0",
             Severity::Medium => "5.0",
@@ -148,7 +158,7 @@ fn build_result(id: &str, idx: usize, f: &Finding) -> serde_json::Value {
         _ => f.description.clone(),
     };
 
-    serde_json::json!({
+    let mut result = serde_json::json!({
         "ruleId": id,
         "ruleIndex": idx,
         "level": sarif_level(&f.severity),
@@ -169,11 +179,25 @@ fn build_result(id: &str, idx: usize, f: &Finding) -> serde_json::Value {
         }],
         "properties": {
             "target": f.target,
+            "status": f.status,
+            "security-severity": security_severity(f),
         },
         "partialFingerprints": {
             "ravenFingerprint": fingerprint(f),
         },
-    })
+    });
+
+    if let Some(note) = &f.severity_override {
+        result["properties"]["severityOverride"] = serde_json::json!(note);
+    }
+    if !f.status_history.is_empty() {
+        result["properties"]["statusHistory"] = serde_json::json!(f.status_history);
+    }
+    if !f.custom_fields.is_empty() {
+        result["properties"]["customFields"] = serde_json::json!(f.custom_fields);
+    }
+
+    result
 }
 
 /// Stable hex fingerprint of `title|target|tool` for result de-duplication.
@@ -186,7 +210,7 @@ fn fingerprint(f: &Finding) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::finding::{Finding, Severity};
+    use crate::finding::{Finding, FindingStatus, Severity};
 
     fn make(title: &str, sev: Severity) -> Finding {
         Finding::new(
@@ -213,6 +237,15 @@ mod tests {
 
         let rule = &v["runs"][0]["tool"]["driver"]["rules"][0];
         assert_eq!(rule["properties"]["security-severity"], "9.8");
+    }
+
+    #[test]
+    fn driver_version_is_the_package_version() {
+        let v: serde_json::Value = serde_json::from_str(&generate_report(&[], "t")).unwrap();
+        assert_eq!(
+            v["runs"][0]["tool"]["driver"]["version"],
+            env!("CARGO_PKG_VERSION")
+        );
     }
 
     #[test]
@@ -307,6 +340,92 @@ mod tests {
         // The old ingest bug: target rendered as a physical source path.
         assert!(result["locations"][0]["physicalLocation"].is_null());
         assert_eq!(result["properties"]["target"], "https://example.com");
+    }
+
+    #[test]
+    fn override_drives_level_and_security_severity() {
+        let report = |f: &Finding| -> serde_json::Value {
+            serde_json::from_str(&generate_report(&[f], "t")).unwrap()
+        };
+        let security_severity = |v: &serde_json::Value| {
+            v["runs"][0]["tool"]["driver"]["rules"][0]["properties"]["security-severity"].clone()
+        };
+        let mut f = make("RCE", Severity::Critical);
+        f.cvss = Some(9.8);
+        assert!(report(&f)["runs"][0]["results"][0]["properties"]["severityOverride"].is_null());
+
+        f.override_severity(Severity::Low, "lab host only".into());
+        let v = report(&f);
+        let result = &v["runs"][0]["results"][0];
+        assert_eq!(result["level"], "note");
+        assert_eq!(security_severity(&v), "3.0");
+        let note = &result["properties"]["severityOverride"];
+        assert_eq!(note["original"], "Critical");
+        assert_eq!(note["reason"], "lab host only");
+
+        // Back at the original severity, the CVSS score counts again.
+        f.override_severity(Severity::Critical, "it is in production".into());
+        assert_eq!(security_severity(&report(&f)), "9.8");
+    }
+
+    #[test]
+    fn findings_sharing_a_rule_keep_their_own_security_severity() {
+        let finding = |target: &str| {
+            let mut f = make("Known CVE", Severity::Critical);
+            f.target = target.into();
+            f.cve = Some("CVE-2024-1234".into());
+            f.cvss = Some(9.8);
+            f
+        };
+        let unchanged = finding("https://example.com");
+        let mut lowered = finding("https://example.org");
+        lowered.override_severity(Severity::Low, "lab host only".into());
+
+        // Most severe first, as the store lists them.
+        let v: serde_json::Value =
+            serde_json::from_str(&generate_report(&[&unchanged, &lowered], "t")).unwrap();
+        let run = &v["runs"][0];
+        let rules = run["tool"]["driver"]["rules"].as_array().unwrap();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0]["properties"]["security-severity"], "9.8");
+
+        let results = &run["results"];
+        assert_eq!(results[0]["properties"]["security-severity"], "9.8");
+        assert_eq!(results[1]["properties"]["security-severity"], "3.0");
+        assert_eq!(results[1]["level"], "note");
+    }
+
+    #[test]
+    fn status_is_a_result_property() {
+        let mut f = make("XSS", Severity::High);
+        let properties = |f: &Finding| -> serde_json::Value {
+            let v: serde_json::Value = serde_json::from_str(&generate_report(&[f], "t")).unwrap();
+            v["runs"][0]["results"][0]["properties"].clone()
+        };
+        assert_eq!(properties(&f)["status"], "Open");
+        assert!(properties(&f)["statusHistory"].is_null());
+
+        f.set_status(FindingStatus::Remediated, Some("HTTP 403".into()), None);
+        let after = properties(&f);
+        assert_eq!(after["status"], "Remediated");
+        assert_eq!(after["statusHistory"][0]["evidence"], "HTTP 403");
+    }
+
+    #[test]
+    fn custom_fields_are_a_result_property() {
+        let mut f = make("XSS", Severity::High);
+        let properties = |f: &Finding| -> serde_json::Value {
+            let v: serde_json::Value = serde_json::from_str(&generate_report(&[f], "t")).unwrap();
+            v["runs"][0]["results"][0]["properties"].clone()
+        };
+        assert!(properties(&f)["customFields"].is_null());
+
+        f.custom_fields
+            .insert("business_impact".into(), "\"payroll\"".into());
+        assert_eq!(
+            properties(&f)["customFields"],
+            serde_json::json!({ "business_impact": "\"payroll\"" })
+        );
     }
 
     #[test]

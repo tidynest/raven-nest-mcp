@@ -2,10 +2,11 @@
 //!
 //! [`RavenConfig`] is the root struct, loaded once at server startup and shared
 //! (via `Arc`) across all tool handlers in `raven-server`. It groups settings
-//! into three sections:
+//! into these sections:
 //!
 //! - [`SafetyConfig`] - tool allowlisting, output caps, and per-tool aggressiveness limits.
 //! - [`ExecutionConfig`] - timeouts, concurrency, and output directory.
+//! - [`FindingsConfig`] - custom fields that findings may carry.
 //! - [`NetworkConfig`] - optional HTTP/HTTPS proxy settings injected into
 //!   tool subprocesses by [`executor::run`](crate::executor::run).
 //!
@@ -70,6 +71,8 @@ pub struct RavenConfig {
     pub scope: ScopeConfig,
     #[serde(default)]
     pub netexec: NetExecConfig,
+    #[serde(default)]
+    pub findings: FindingsConfig,
 }
 
 /// Controls which tools may run and how aggressively they operate.
@@ -359,6 +362,59 @@ pub struct NetExecConfig {
     pub enabled: bool,
 }
 
+/// Custom fields a finding may carry, on top of the built-in ones.
+///
+/// None by default. `save_finding` refuses a field that is not declared here.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct FindingsConfig {
+    /// Field names allowed in every engagement without an entry of its own.
+    pub custom_fields: Vec<String>,
+    /// Settings for one engagement, by name.
+    pub engagements: HashMap<String, EngagementFindingsConfig>,
+}
+
+/// The `[findings.engagements.<name>]` settings.
+#[derive(Clone, Debug, Deserialize)]
+pub struct EngagementFindingsConfig {
+    /// Replaces the global list for this engagement, also when it is empty.
+    pub custom_fields: Vec<String>,
+}
+
+impl FindingsConfig {
+    /// Field names allowed in `engagement`, or outside any when it is `None`.
+    pub fn allowed_fields(&self, engagement: Option<&str>) -> &[String] {
+        engagement
+            .and_then(|name| self.engagements.get(name))
+            .map_or(self.custom_fields.as_slice(), |e| {
+                e.custom_fields.as_slice()
+            })
+    }
+
+    /// Reject a field name with anything but lowercase letters, digits and
+    /// underscores. Called at startup via [`RavenConfig::validate`].
+    pub fn validate(&self) -> Result<(), String> {
+        let valid = |name: &str| {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        };
+        let per_engagement = self.engagements.values().flat_map(|e| &e.custom_fields);
+        match self
+            .custom_fields
+            .iter()
+            .chain(per_engagement)
+            .find(|name| !valid(name))
+        {
+            Some(name) => Err(format!(
+                "findings: custom field '{name}' must use only lowercase letters, digits and '_'"
+            )),
+            None => Ok(()),
+        }
+    }
+}
+
 impl ExecutionConfig {
     /// Look up timeout for a specific tool, falling back to the default.
     pub fn timeout_for(&self, tool: &str) -> u64 {
@@ -485,6 +541,7 @@ impl RavenConfig {
         self.metasploit.validate()?;
         self.scope.validate()?;
         self.execution.validate()?;
+        self.findings.validate()?;
         Ok(())
     }
 
@@ -607,6 +664,7 @@ impl Default for RavenConfig {
             metasploit: MetasploitConfig::default(),
             scope: ScopeConfig::default(),
             netexec: NetExecConfig::default(),
+            findings: FindingsConfig::default(),
         }
     }
 }
@@ -916,6 +974,50 @@ mod tests {
         // No allowed_cidrs is valid: resolved addresses then face only the deny list.
         assert!(scope.validate().is_ok());
         assert!(!ScopeConfig::default().resolve);
+    }
+
+    #[test]
+    fn an_engagement_list_replaces_the_global_custom_fields() {
+        let findings: FindingsConfig = toml::from_str(
+            r#"
+            custom_fields = ["business_impact"]
+            [engagements.acme]
+            custom_fields = ["data_class_2"]
+            [engagements."beta-1.0"]
+            custom_fields = []
+            "#,
+        )
+        .unwrap();
+        assert!(findings.validate().is_ok());
+        assert_eq!(findings.allowed_fields(None), ["business_impact"]);
+        assert_eq!(findings.allowed_fields(Some("other")), ["business_impact"]);
+        assert_eq!(findings.allowed_fields(Some("acme")), ["data_class_2"]);
+        assert!(findings.allowed_fields(Some("beta-1.0")).is_empty());
+        assert!(FindingsConfig::default().allowed_fields(None).is_empty());
+    }
+
+    #[test]
+    fn a_bad_custom_field_name_is_refused_at_startup() {
+        for bad in [
+            "",
+            "Impact",
+            "business impact",
+            "business-impact",
+            "påverkan",
+        ] {
+            let mut global = RavenConfig::default();
+            global.findings.custom_fields = vec!["ok".into(), bad.into()];
+            assert!(global.validate().is_err(), "{bad:?}");
+
+            let mut engagement = RavenConfig::default();
+            engagement.findings.engagements.insert(
+                "acme".into(),
+                EngagementFindingsConfig {
+                    custom_fields: vec![bad.into()],
+                },
+            );
+            assert!(engagement.validate().is_err(), "{bad:?}");
+        }
     }
 
     #[test]
