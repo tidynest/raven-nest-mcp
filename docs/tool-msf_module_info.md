@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Set the options, then run after approval
+
+Module info shows the options and the payloads. Set them for the authorised target, and expect the approval gate on an exploit.
+
+- An exploit module: run it with [`msf_exploit`](tool-msf_exploit.md), which asks for approval first.
+- An auxiliary module: run it with [`msf_auxiliary`](tool-msf_auxiliary.md).
+- A missing required option: fill it before the run, not during.
+
+Next: [Run an exploit module, after approval](tool-msf_exploit.md).
+
 ## Availability and reference
 
 Optional integration. The image does not ship the Metasploit RPC service. Raven disables the integration by default. Seeing a name in the list does not mean the tool is ready or authorised.

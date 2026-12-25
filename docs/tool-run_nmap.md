@@ -25,6 +25,16 @@ call list_targets
 
 `scan_id_a` is the baseline. `scan_id_b` is the later observation. To review a [saved host](tool-get_target_info.md), copy its name from the second reply. The host record may include newer information than either job.
 
+## Plan the next step from the open ports
+
+Read each open port as a route to test, within the engagement scope. Save the open service as a finding before you pivot, so the report keeps the order of work. On a small model, saving first also keeps output under the budget tracker.
+
+- SMB on 445 or 139: enumerate shares, users and policy with [`run_enum4linux_ng`](tool-run_enum4linux_ng.md).
+- A web port such as 80, 443 or 8080: fingerprint it with [`run_whatweb`](tool-run_whatweb.md).
+- A product and version from a `service` or `vuln` scan: look for a matching module with [`msf_search`](tool-msf_search.md), and read it with [`msf_module_info`](tool-msf_module_info.md) before anything runs.
+
+Next: [Identify the technology behind a website](tool-run_whatweb.md).
+
 ## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.

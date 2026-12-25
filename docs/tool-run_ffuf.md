@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Follow a matched word to its page
+
+A match is a response that stood out. Confirm what it is before you act, in scope.
+
+- A matched path: open it with [`http_request`](tool-http_request.md).
+- A parameter you fuzzed into a value: test it with [`run_dalfox`](tool-run_dalfox.md) or [`run_sqlmap`](tool-run_sqlmap.md).
+- A size that differs: read the body to see why before you record it.
+
+Next: [Check a local HTTP service](tool-http_request.md).
+
 ## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.

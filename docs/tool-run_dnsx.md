@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Take a resolved host into probing
+
+A resolved address starts the next step, in scope only.
+
+- A live address: scan its ports with [`run_nmap`](tool-run_nmap.md).
+- A web address: probe it with [`run_httpx`](tool-run_httpx.md).
+- An MX or TXT record: note it for the report, not a scan.
+
+Next: [Check which web servers answer](tool-run_httpx.md).
+
 ## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.

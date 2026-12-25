@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Feed endpoints into a focused scan
+
+A crawl is an inventory, not a result. Pick the endpoints that take input and scan those, one tool at a time. On a small model, scan a short list, save findings, then crawl deeper.
+
+- A URL with query parameters: test it for XSS with [`run_dalfox`](tool-run_dalfox.md) or injection with [`run_sqlmap`](tool-run_sqlmap.md).
+- A login or form: drive it by hand with [`http_request`](tool-http_request.md).
+- The whole set: scan it with [`run_nuclei`](tool-run_nuclei.md).
+
+Next: [Check for known problems with templates](tool-run_nuclei.md).
+
 ## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.

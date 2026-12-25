@@ -28,6 +28,16 @@ call list_findings_by_scan scan_id=SCAN_ID
 
 If the output says “scan not found or still running”, [check the status](tool-get_scan_status.md). If the job is missing, check the server, data volume and retention period. To stop a running job, see [cancel a job](tool-cancel_scan.md).
 
+## Read a finished job into the chain
+
+A background job holds the same result as the direct tool. Read it, save the finding, then take the next step from that tool's own page.
+
+- A finished job: read it with [`get_scan_results`](tool-get_scan_results.md), then open that tool's page for the next step.
+- A long scan such as an os or vuln scan, nuclei or nikto: background it here instead of waiting.
+- A full budget on a small model: save findings before you launch more.
+
+Next: [Read a page of output](tool-get_scan_results.md).
+
 ## Availability and reference
 
 Built into the server. Individual jobs may depend on external programs. Seeing a name in the list does not mean the tool is ready or authorised.

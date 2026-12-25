@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Keep an injection point inside scope
+
+A confirmed injection point is a serious finding. Save it, and go no further than the engagement and the risk cap allow.
+
+- A confirmed parameter: record the type, the DBMS and the payload, without copying data out.
+- A deeper test such as reading data or files: only in scope, and within `sqlmap_max_level` and `sqlmap_max_risk`.
+- A page behind a login: pass the session cookie and test it again.
+
+Next: [Write a finding](tool-save_finding.md).
+
 ## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.

@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Confirm an XSS, then record it
+
+A reported injection is worth confirming once, in scope. Save the parameter and payload as a finding, not a live page.
+
+- A confirmed XSS: record the parameter, the payload and the page it ran on.
+- A parameter dalfox flagged but did not confirm: drive it by hand with [`http_request`](tool-http_request.md).
+- A form behind a login: pass the session cookie and test it again.
+
+Next: [Write a finding](tool-save_finding.md).
+
 ## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.

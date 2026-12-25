@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Run a post module on a session
+
+A session is access to an authorised system. Keep what you do on it inside the engagement.
+
+- A shell session: run post-exploitation with [`msf_post`](tool-msf_post.md).
+- A session you did not expect: stop and check the approval record.
+- A finished task: close the session once the work is recorded.
+
+Next: [Run a post module on an open session](tool-msf_post.md).
+
 ## Availability and reference
 
 Optional integration. The image does not ship the Metasploit RPC service. Raven disables the integration by default. Seeing a name in the list does not mean the tool is ready or authorised.

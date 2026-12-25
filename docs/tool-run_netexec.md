@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Take confirmed access to the next host
+
+netexec reads what one login can reach. Keep it read-only and in scope, and separate a valid login from real access.
+
+- A login that works on more than one host: record the reach as a finding.
+- A readable share or spidered file: note it, without copying sensitive data into the finding.
+- A hash within reach: hand it to the right people, and crack it only in scope with [`run_john`](tool-run_john.md).
+
+Next: [Crack password hashes](tool-run_john.md).
+
 ## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.
