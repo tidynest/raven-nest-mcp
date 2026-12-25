@@ -2,27 +2,29 @@
 
 [Guides](GUIDES.md) · [All tools](TOOLS.md)
 
-Use a private working copy under the output directory. The default reads current files. History mode requires Git and a valid repository. The published 0.5.0 image lacks Git. The source Dockerfile includes it. Do not rely on history results from the older image. Keep redaction on. A tool failure or unreadable repository is not a clean result. If you find a real secret, revoke it before cleaning up the file.
+Use a private working copy under the output directory. The default reads the current files. History mode walks the committed history and needs Git and a valid repository, both of which the image provides. Keep redaction on, and treat a tool failure or an unreadable repository as no result rather than a clean one.
 
-## At the Raven prompt
+## Read the result
+
+A finding names a file, a rule and a line. The same secret can appear many times across history, so confirm whether it is still live before you act. If it is real, revoke it at its provider first, then clean up the file. A clean run on the current files does not clear the history. Rerun with `scan_git_history` for that.
 
 ```text
 call run_gitleaks path=/var/lib/raven-nest/data/project
-```
-
-## Fields
-
-- `path` (required): Directory visible to the server. Replace the Docker example with your own directory.
-- `scan_git_history` (optional): Check committed history instead of current files. Default false.
-- `show_secrets` (optional): Default false. Revealing values can expose credentials in output.
-
-## Local checks
-
-Keep sensitive fields out of shell commands. These examples use no credentials.
-
-```text
-call run_gitleaks path=/var/lib/raven-nest/data/project show_secrets=false
 call run_gitleaks path=/var/lib/raven-nest/data/project scan_git_history=true show_secrets=false
 ```
 
-Next: [Check local files for exposed secrets](tool-run_trufflehog.md).
+## When the result is unclear
+
+If Raven reports a missing program or an unreadable repository, no scan ran, so record nothing as clean. Keep `show_secrets` off while you triage. The match, its file and its rule are enough to decide, and the raw value does not belong in shell history or logs.
+
+## Review saved notes
+
+A confirmed secret is worth a finding. [Save it](tool-save_finding.md) with the file and rule, not the secret itself, and track the rotation there.
+
+## Availability and reference
+
+The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.
+
+The fields, presets and limits are in the [usage guide](USAGE.md#run_gitleaks).
+
+[Saved findings](tool-list_findings.md) · [Data handling](DATA_FLOW.md) · [Server safeguards](SAFETY.md)

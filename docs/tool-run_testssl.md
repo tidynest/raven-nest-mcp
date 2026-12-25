@@ -2,7 +2,7 @@
 
 [Guides](GUIDES.md) · [All tools](TOOLS.md)
 
-The 0.5.0 image contains /usr/bin/testssl. Raven requests testssl.sh, which was absent from the image search path.
+Check the findings against the service's own certificate and protocol policy. A report needs the external program to have run, so confirm that before recording a clean result.
 
 ## Read an existing certificate review
 

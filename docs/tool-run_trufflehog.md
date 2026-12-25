@@ -2,25 +2,28 @@
 
 [Guides](GUIDES.md) · [All tools](TOOLS.md)
 
-Use a private directory under the server output directory. Default detection does not validate credentials with providers. Keep verification off. Treat matches as potential exposures and contact the owner to rotate affected keys.
+Use a private directory under the server output directory. Default detection does not validate matches with providers, so keep verification off, because live verification can send a candidate credential to an external service. Treat every match as a possible exposure until the owner confirms otherwise.
 
-## At the Raven prompt
+## Read the result
 
-```text
-call run_trufflehog path=/var/lib/raven-nest/data/project
-```
-
-## Fields
-
-- `path` (required): Directory visible to the server. Replace the Docker example with your own directory.
-- `verify` (optional): Default false. Live verification can send credentials to external services.
-
-## Local checks
-
-Keep sensitive fields out of shell commands. These examples use no credentials.
+A match names a detector, a file and the matched span. An unverified match may be a real secret, a test fixture or a false positive, so confirm it before you act. If it is real, contact the owner to rotate the key. A clean run means trufflehog recognised nothing, not that the directory holds no secrets.
 
 ```text
 call run_trufflehog path=/var/lib/raven-nest/data/project verify=false
 ```
 
-Next: [Review your repository for leaked secrets](tool-run_gitleaks.md).
+## When the result is unclear
+
+If Raven reports a missing program or an unreadable path, no scan ran, so record nothing as clean. Keep `verify` off while you triage, and keep candidate values out of shell commands and logs.
+
+## Review saved notes
+
+A confirmed exposure is worth a finding. [Save it](tool-save_finding.md) with the detector and file, not the secret, and track the rotation there.
+
+## Availability and reference
+
+The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.
+
+The fields, presets and limits are in the [usage guide](USAGE.md#run_trufflehog).
+
+[Saved findings](tool-list_findings.md) · [Data handling](DATA_FLOW.md) · [Server safeguards](SAFETY.md)

@@ -8,8 +8,7 @@
 
 ### Run with Docker (skips host-tool install)
 
-The published image bundles `raven-server` and all 22 tools. In 0.5.0 one of
-them, [`run_testssl`](tool-run_testssl.md), fails to start.
+The published image bundles `raven-server` and all 22 tools.
 
 **Read more:**
 [INSTALL.md](INSTALL.md#container-image) has the client entry, and shows how

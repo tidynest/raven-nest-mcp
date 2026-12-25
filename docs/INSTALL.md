@@ -41,8 +41,7 @@ stands.
 The image is `ghcr.io/tidynest/raven-nest-mcp`. It
 - is built on Kali rolling,
 - runs as a non-root user,
-- contains `raven-server` plus the 22 wrapped tools. In 0.5.0 one of them,
-  [`run_testssl`](tool-run_testssl.md), fails to start.
+- contains `raven-server` plus the 22 wrapped tools.
 
 ***Metasploit is not in the image***, because it roughly doubles the size.
 

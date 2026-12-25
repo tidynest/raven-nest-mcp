@@ -12,7 +12,7 @@ The **server** runs programs and owns the files. A **client** starts the server 
 
 ## Docker settings
 
-Install [Docker](https://docs.docker.com/get-started/get-docker/) and start it. Run `docker version` in a terminal. Look for both Client and Server. Download the image with `docker pull ghcr.io/tidynest/raven-nest-mcp:0.5.0`.
+Install [Docker](https://docs.docker.com/get-started/get-docker/) and start it. Run `docker version` in a terminal. Look for both Client and Server. Download the image with `docker pull ghcr.io/tidynest/raven-nest-mcp:0.5.1`.
 
 If your app accepts an `mcpServers` object, add this entry. Merge it with existing entries instead of replacing them. If the app has separate boxes, enter `docker` as the command and each item in `args` as a separate argument.
 
@@ -21,7 +21,7 @@ If your app accepts an `mcpServers` object, add this entry. Merge it with existi
   "mcpServers": {
     "raven": {
       "command": "docker",
-      "args": ["run", "--rm", "-i", "--init", "-v", "raven-nest-data:/var/lib/raven-nest", "ghcr.io/tidynest/raven-nest-mcp:0.5.0"]
+      "args": ["run", "--rm", "-i", "--init", "-v", "raven-nest-data:/var/lib/raven-nest", "ghcr.io/tidynest/raven-nest-mcp:0.5.1"]
     }
   }
 }
@@ -29,7 +29,7 @@ If your app accepts an `mcpServers` object, add this entry. Merge it with existi
 
 `-i` keeps the input open. `--init` helps the container exit when the client closes. `--rm` removes the container. `-v` keeps your records in a named volume. Use a separate volume for practice if you already have real data. Do not add `-t`: this connection carries messages, not a terminal screen.
 
-The example names version 0.5.0, so every start uses the same release. In that image [`run_testssl`](tool-run_testssl.md) fails to start, and [`run_gitleaks`](tool-run_gitleaks.md) cannot check Git history.
+The example names version 0.5.1, so every start uses the same release.
 
 ## Local settings
 
