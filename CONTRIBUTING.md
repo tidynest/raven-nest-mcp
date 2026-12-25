@@ -272,8 +272,8 @@ existing wrappers.
       separate lists, and a test fails when they differ.
 - [ ] The description in [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md), copied
       exactly.
-- [ ] The parameter table in [docs/USAGE.md](docs/USAGE.md) and the tool
-      table in [README.md](README.md).
+- [ ] The parameter table in [docs/USAGE.md](docs/USAGE.md), a page named
+      `docs/tool-NAME.md`, and a line in [docs/TOOLS.md](docs/TOOLS.md).
 - [ ] Any new cap, gate or third-party contact in
       [docs/SAFETY.md](docs/SAFETY.md) and
       [docs/DATA_FLOW.md](docs/DATA_FLOW.md).

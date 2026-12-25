@@ -5,7 +5,7 @@ name and its one-line description, mirrored verbatim from the `#[tool]`
 attributes in [`crates/raven-server/src/server.rs`](../crates/raven-server/src/server.rs)
 (the source of truth). For the full per-parameter reference, see
 [docs/USAGE.md](USAGE.md); for the human-readable category table, see the
-[README](../README.md#supported-tools).
+[tool index](TOOLS.md).
 
 Every tool input schema is **strict**: the request structs derive
 `#[serde(deny_unknown_fields)]`, the Rust equivalent of JSON Schema

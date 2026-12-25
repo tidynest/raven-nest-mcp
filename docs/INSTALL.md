@@ -52,13 +52,14 @@ The image is `ghcr.io/tidynest/raven-nest-mcp`. It
   "mcpServers": {
     "raven-nest": {
       "command": "docker",
-      "args": ["run", "--rm", "-i", "ghcr.io/tidynest/raven-nest-mcp:latest"]
+      "args": ["run", "--rm", "-i", "--init", "ghcr.io/tidynest/raven-nest-mcp:latest"]
     }
   }
 }
 ```
 
-That is enough to try it.
+That is enough to try it. `-i` keeps the input open, so the client can talk
+to the server. `--init` makes the container stop when the client closes.
 
 Before you use it on real work, ***read the next four points***.
 
@@ -108,7 +109,7 @@ On 0.4.2 and earlier that file does not exist. Copy
     "raven-nest": {
       "command": "docker",
       "args": [
-        "run", "--rm", "-i",
+        "run", "--rm", "-i", "--init",
         "-v", "/absolute/path/to/raven.toml:/etc/raven-nest/config.toml:ro",
         "-e", "RAVEN_CONFIG=/etc/raven-nest/config.toml",
         "-v", "raven-nest-data:/var/lib/raven-nest",

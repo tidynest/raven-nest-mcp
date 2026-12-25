@@ -7,6 +7,15 @@ minor versions may carry feature additions and refinements).
 
 ## [Unreleased]
 
+### Changed
+- The README is a short start page. Its longer sections moved to
+  `docs/ABOUT.md` and `docs/PRIVACY.md`. New guides cover the first session
+  (`docs/START.md`), every setting (`docs/SETTINGS.md`) and the tools
+  (`docs/TOOLS.md`, with a page per tool). `docs/GUIDES.md` links to all of
+  them.
+- The Docker examples pass `--init`. Without it, client 0.5.0 hung on exit
+  and left the container running.
+
 ## [0.5.1] - 2026-12-25
 
 A `run_gitleaks` history scan no longer runs commands from the scanned repo,
@@ -40,6 +49,8 @@ Tool count unchanged at 46.
   this way since 0.2.0, the first release with Metasploit.
 
 ### Added
+- The 27 guides for external checks, background jobs and Metasploit now
+  include examples of how to interpret results and review stored records.
 - `run_masscan` takes an optional `interface` and `router_mac`, passed as
   `--adapter` and `--router-mac`. Both are checked before launch, and the
   target still goes through the scope check. With them masscan scans a
