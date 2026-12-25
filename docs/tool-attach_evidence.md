@@ -2,7 +2,7 @@
 
 [Guides](GUIDES.md) · [All tools](TOOLS.md)
 
-Use the development server. The 0.5.0 image does not include this command. In the [active project](tool-set_engagement.md), run `call list_findings`. Replace `ID` in `finding_id=ID` with the full ID of the finding.
+Use the development server. The 0.5.1 image does not include this command. In the [active project](tool-set_engagement.md), run `call list_findings`. Replace `ID` in `finding_id=ID` with the full ID of the finding.
 
 Give the attachment a new `name`. Use up to 100 letters, digits, dots, underscores or hyphens. Do not start with a dot. Supply exactly one source:
 

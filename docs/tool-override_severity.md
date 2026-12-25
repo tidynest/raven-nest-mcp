@@ -2,7 +2,7 @@
 
 [Guides](GUIDES.md) · [All tools](TOOLS.md)
 
-Use the development server. The 0.5.0 image does not include this command. In the [active project](tool-set_engagement.md), run `call list_findings`. Replace `ID` in `finding_id=ID` with the full ID of the finding.
+Use the development server. The 0.5.1 image does not include this command. In the [active project](tool-set_engagement.md), run `call list_findings`. Replace `ID` in `finding_id=ID` with the full ID of the finding.
 
 Use `severity` to set the new rating. Give a nonblank `reason`. All three fields are required. The first line below changes the rating to informational. Pick only one line.
 

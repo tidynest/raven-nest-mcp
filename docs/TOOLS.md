@@ -88,7 +88,7 @@ For findings, engagements and stored jobs, the guides show command forms. The sc
 
 ## Findings
 
-The development server adds three tools to the 46 in version 0.5.0. Check `list` before using them.
+The development server adds three tools to the 46 in version 0.5.1. Check `list` before using them.
 
 - [`override_severity`](tool-override_severity.md): Correct a severity
 - [`set_finding_status`](tool-set_finding_status.md): Record a fix or reopen a finding

@@ -12,7 +12,7 @@ call save_finding title=Review severity=info description="Check logs" target=dem
 
 ## Templates and extra fields
 
-On the development server, `describe save_finding` also shows `template` and `custom_fields`. These are not available in the 0.5.0 image.
+On the development server, `describe save_finding` also shows `template` and `custom_fields`. These are not available in the 0.5.1 image.
 
 ```text
 call save_finding target=demo tool=manual template=missing-security-headers
