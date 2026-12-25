@@ -567,7 +567,7 @@ require_confirmation = true
 | `ssl` | bool | `true` | Use SSL (msfrpcd default) |
 | `max_search_results` | integer | `20` | Cap module search results |
 | `max_concurrent_exploits` | integer | `1` | Max simultaneous exploit executions |
-| `require_confirmation` | bool | `true` | Require double-call to execute exploits |
+| `require_confirmation` | bool | `true` | Require approval to execute exploits: an elicitation prompt, or a second identical call |
 | `blocked_modules` | string list | `[]` | Module path patterns, matched at path boundaries: a pattern blocks that exact module and everything beneath it. Not regex and not substring. |
 
 ### `[netexec]` - Credentialed Enumeration (Gated)
@@ -1194,7 +1194,8 @@ Execute an exploit module.
 
 When `require_confirmation` is enabled, which is the default, the exploit
 needs approval first. A client that supports MCP elicitation is asked for a
-yes. Otherwise the ***first call shows a plan summary*** and calling again
+yes, with a plan that lists every value the request sends to Metasploit.
+Otherwise the ***first call shows a plan summary*** and calling again
 with identical parameters within two minutes executes the exploit.
 
 The tool polls for completion with exponential backoff and reports any new
@@ -1208,7 +1209,7 @@ sessions.
 | `payload` | string | no | Payload module (auto-selects if omitted) |
 | `lhost` | string | no | Listener host for reverse payloads (sets LHOST) |
 | `lport` | integer | no | Listener port for reverse payloads (default 4444, sets LPORT) |
-| `options` | object | no | Additional module options as key-value pairs (cannot override RHOSTS) |
+| `options` | object | no | Additional module options as key-value pairs. Each one is listed in the approval plan. `RHOSTS`, `RHOST`, `RPORT`, `PAYLOAD`, `LHOST` and `LPORT` are refused here in any letter case |
 
 #### `msf_auxiliary`
 Run auxiliary modules such as scanners and fuzzers. Polls for completion with
@@ -1219,7 +1220,7 @@ exponential backoff.
 | `module` | string | yes | Auxiliary module path |
 | `target` | string | yes | Target host, IP, or CIDR (validated, sets RHOSTS) |
 | `port` | integer | no | Target port (sets RPORT) |
-| `options` | object | no | Additional module options as key-value pairs (cannot override RHOSTS) |
+| `options` | object | no | Additional module options as key-value pairs. `RHOSTS`, `RHOST` and `RPORT` are refused here in any letter case |
 
 #### `msf_sessions`
 Manage active Metasploit sessions.

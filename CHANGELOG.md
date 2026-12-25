@@ -18,6 +18,17 @@ minor versions may carry feature additions and refinements).
 - serde_json goes from 1.0.149 to 1.0.157 for RUSTSEC-2026-0649,
   RUSTSEC-2026-0650 and RUSTSEC-2026-0659. The second could overflow the
   stack while parsing untrusted JSON.
+- An `options` entry could replace a value the operator had approved for
+  `msf_exploit`, or the validated target. The approval prompt left `options`
+  out, and the handler copied them over `RPORT`, `PAYLOAD`, `LHOST` and
+  `LPORT` after the yes. The guard on the target only matched the exact name
+  `RHOSTS`, while Metasploit ignores letter case and reads `RHOST` as the
+  same option, so `rhosts` or `RHOST` pointed the module at a host that was
+  never validated or checked against the scope. `msf_auxiliary` had the same
+  guard. Both tools now refuse those names in any letter case, and an option
+  name with a space in it. The approval prompt and the two-call confirmation
+  list every option. The prompt gap is in 0.5.0. The target guard has been
+  this way since 0.2.0, the first release with Metasploit.
 
 ### Added
 - `run_masscan` takes an optional `interface` and `router_mac`, passed as
@@ -37,6 +48,10 @@ minor versions may carry feature additions and refinements).
 - `run_dnsx` takes an optional `wordlist` and asks the system's resolvers.
 - The image ships `git`, which `run_gitleaks` needs for history scans. It
   adds about 57 MB.
+- `msf_exploit` refuses `RHOSTS`, `RHOST`, `RPORT`, `PAYLOAD`, `LHOST` and
+  `LPORT` in `options`, and `msf_auxiliary` refuses the first three. Set them
+  through the tool's own parameters. A call that passed one of them in
+  `options` used to run and now returns an invalid-parameters error.
 
 ### Fixed
 - `run_hydra` warns when more than one credential pair comes back. The tool

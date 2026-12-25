@@ -29,6 +29,7 @@ pub async fn run(
     req: MsfAuxiliaryRequest,
 ) -> Result<CallToolResult, rmcp::ErrorData> {
     safety::validate_target(&req.target).map_err(crate::error::to_mcp)?;
+    super::refuse_reserved_options(req.options.as_ref(), &super::MSF_TARGET_OPTIONS)?;
 
     let mut opts = serde_json::Map::new();
     opts.insert(
@@ -40,9 +41,7 @@ pub async fn run(
     }
     if let Some(ref extra) = req.options {
         for (k, v) in extra {
-            if k != "RHOSTS" {
-                opts.insert(k.clone(), serde_json::Value::String(v.clone()));
-            }
+            opts.insert(k.clone(), serde_json::Value::String(v.clone()));
         }
     }
 
