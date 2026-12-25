@@ -39,6 +39,10 @@ minor versions may carry feature additions and refinements).
   adds about 57 MB.
 
 ### Fixed
+- `run_hydra` warns when more than one credential pair comes back. The tool
+  passes `-f`, so a real hit stops hydra at the first pair, and several at
+  once usually mean a target that accepts any password, such as a WordPress
+  that was never installed. The pairs are still listed, marked unverified.
 - `run_dnsx` resolves the name it is given. It passed the name with `-d`,
   which dnsx only takes for brute force and refuses without a wordlist, so
   every call failed. Without a wordlist the name now goes in with `-l`;
