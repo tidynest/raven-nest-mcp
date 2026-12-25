@@ -16,7 +16,7 @@ use raven_core::{config::RavenConfig, safety};
 use raven_report::store::FindingStore;
 use raven_report::targets::TargetStore;
 use rmcp::{model::CallToolResult, schemars};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
 /// MCP request schema for `set_engagement`.
@@ -30,6 +30,28 @@ pub struct SetEngagementRequest {
 /// `{output_dir}/engagements`.
 fn engagements_root(config: &RavenConfig) -> PathBuf {
     PathBuf::from(&config.execution.output_dir).join("engagements")
+}
+
+/// Name of the engagement whose store is rooted at `base_dir`, or `None` for
+/// the default unscoped store.
+fn engagement_at<'a>(base_dir: &'a Path, config: &RavenConfig) -> Option<&'a str> {
+    base_dir
+        .strip_prefix(engagements_root(config))
+        .ok()?
+        .to_str()
+}
+
+/// The custom finding fields the config allows in the active engagement.
+pub fn allowed_custom_fields<'a>(
+    store: &RwLock<FindingStore>,
+    config: &'a RavenConfig,
+) -> Result<&'a [String], rmcp::ErrorData> {
+    let store = store
+        .read()
+        .map_err(|_| rmcp::ErrorData::internal_error("store lock poisoned", None))?;
+    Ok(config
+        .findings
+        .allowed_fields(engagement_at(store.base_dir(), config)))
 }
 
 /// Validate an engagement name so it maps to exactly one subdirectory and can't
@@ -111,14 +133,14 @@ pub fn list_engagements(
     };
     names.sort();
 
-    let active_name = names.iter().find(|n| root.join(n) == active).cloned();
+    let active_name = engagement_at(&active, config);
     let text = if names.is_empty() {
         "No engagements yet. Use set_engagement to create one.".to_string()
     } else {
         names
             .iter()
             .map(|n| {
-                if Some(n) == active_name.as_ref() {
+                if Some(n.as_str()) == active_name {
                     format!("* {n} (active)")
                 } else {
                     format!("  {n}")
@@ -182,6 +204,25 @@ mod tests {
         let expected = dir.path().join("engagements").join("acme");
         assert_eq!(store.read().unwrap().base_dir(), expected);
         assert_eq!(targets.read().unwrap().base_dir(), expected.join("targets"));
+    }
+
+    #[test]
+    fn custom_fields_follow_the_active_engagement() {
+        let (store, targets, mut config, _dir) = setup();
+        config.findings.custom_fields = vec!["business_impact".into()];
+        config.findings.engagements.insert(
+            "acme".into(),
+            raven_core::config::EngagementFindingsConfig {
+                custom_fields: vec!["affected_users".into()],
+            },
+        );
+        let allowed = |config| allowed_custom_fields(&store, config).unwrap().to_vec();
+        assert_eq!(allowed(&config), ["business_impact"]);
+        for (name, field) in [("acme", "affected_users"), ("beta", "business_impact")] {
+            let req = SetEngagementRequest { name: name.into() };
+            set_engagement(&store, &targets, &config, req).unwrap();
+            assert_eq!(allowed(&config), [field]);
+        }
     }
 
     #[test]

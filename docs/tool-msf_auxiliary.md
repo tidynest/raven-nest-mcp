@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Read the result into the chain
+
+An auxiliary module gathers or checks, it rarely opens a session. Take its result to the next step, in scope.
+
+- A confirmed version or login: Read a matching exploit with [`msf_module_info`](tool-msf_module_info.md).
+- A gathered record: Save it as a finding.
+- A scanner-style result: Confirm it with the matching Raven tool before you act.
+
+Next: [Read about a module and its options](tool-msf_module_info.md).
+
 ## Availability and reference
 
 Optional integration. The image does not ship the Metasploit RPC service. Raven disables the integration by default. Seeing a name in the list does not mean the tool is ready or authorised.

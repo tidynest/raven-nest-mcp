@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Turn a live service into a target
+
+httpx tells you which services answer. Take the live ones forward one at a time, in scope.
+
+- A live web service: Fingerprint it with [`run_whatweb`](tool-run_whatweb.md).
+- A login or API: Drive it by hand with [`http_request`](tool-http_request.md).
+- A TLS service: Audit it with [`run_testssl`](tool-run_testssl.md).
+
+Next: [Identify the technology behind a website](tool-run_whatweb.md).
+
 ## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.

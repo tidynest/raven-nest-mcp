@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Hand a valid login to the right people
+
+Treat any apparent password as sensitive. Do not paste it into a finding or try it again. Keep attempts within the task cap, in scope.
+
+- A valid login: Record the account and service, not the password, and tell the identity team.
+- A login that is in scope to use: Check its reach read-only with [`run_netexec`](tool-run_netexec.md).
+- A lockout risk: Stop, and note the account policy.
+
+Next: [Read-only checks on one host with a login](tool-run_netexec.md).
+
 ## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.

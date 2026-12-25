@@ -14,8 +14,11 @@
 //! Called by [`raven_server::tools::findings::generate_report`] when the
 //! requested format is `html`.
 
+use crate::evidence;
 use crate::finding::{Finding, Severity};
-use crate::summary::{count_by_severity, overall_risk, time_range, unique_targets, unique_tools};
+use crate::summary::{
+    count_by_severity, count_by_status, overall_risk, time_range, unique_targets, unique_tools,
+};
 
 /// Escape the five HTML-significant characters so user text can never break
 /// out of its element or attribute context.
@@ -95,6 +98,7 @@ pre { background: #0d1117; border: 1px solid var(--border); border-radius: 6px; 
 pre code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .82rem; color: #cbd5e1; }
 .section-label { font-weight: 600; color: var(--muted); font-size: .85rem; margin-top: .8rem; }
 .tools li { color: var(--muted); }
+.finding a { color: var(--low); }
 .empty { color: var(--muted); font-style: italic; }
 "#;
 
@@ -126,6 +130,10 @@ pub fn generate_report(findings: &[&Finding], title: &str) -> String {
         counts.3,
         counts.4,
         findings.len(),
+    ));
+    let (open, remediated) = count_by_status(findings);
+    body.push_str(&format!(
+        "<div class=\"risk\">Status: <strong>{open} open, {remediated} remediated</strong></div>\n"
     ));
     body.push_str(&format!(
         "<div class=\"risk\">Overall risk: <strong>{}</strong></div>\n",
@@ -198,6 +206,14 @@ pub fn generate_report(findings: &[&Finding], title: &str) -> String {
     )
 }
 
+/// A labelled code block with the evidence HTML-escaped.
+fn evidence_block(label: &str, evidence: &str) -> String {
+    format!(
+        "<div class=\"section-label\">{label}</div>\n<pre><code>{}</code></pre>\n",
+        html_escape(evidence)
+    )
+}
+
 /// Render a single finding card. Every field is HTML-escaped.
 fn render_finding(n: usize, f: &Finding) -> String {
     let cls = severity_class(&f.severity);
@@ -231,6 +247,25 @@ fn render_finding(n: usize, f: &Finding) -> String {
             html_escape(owasp)
         ));
     }
+    if let Some(note) = &f.severity_override {
+        out.push_str(&format!(
+            "<div class=\"kv\"><b>Original severity:</b> {}</div>\n\
+             <div class=\"kv\"><b>Analyst note:</b> {}</div>\n",
+            note.original,
+            html_escape(&note.reason)
+        ));
+    }
+    out.push_str(&format!(
+        "<div class=\"kv\"><b>Status:</b> {}</div>\n",
+        f.status
+    ));
+    for (name, value) in &f.custom_fields {
+        out.push_str(&format!(
+            "<div class=\"kv\"><b>{}:</b> {}</div>\n",
+            html_escape(name),
+            html_escape(value)
+        ));
+    }
 
     out.push_str(&format!(
         "<div class=\"desc\">{}</div>\n",
@@ -238,10 +273,35 @@ fn render_finding(n: usize, f: &Finding) -> String {
     ));
 
     if let Some(evidence) = &f.evidence {
+        out.push_str(&evidence_block("Evidence", evidence));
+    }
+    if !f.attachments.is_empty() {
+        out.push_str("<div class=\"section-label\">Attachments</div>\n<ul>\n");
+        for a in &f.attachments {
+            out.push_str(&format!(
+                "<li><a href=\"{}\">{}</a> ({}, {} bytes)</li>\n",
+                html_escape(&evidence::link(&f.id, a)),
+                html_escape(&a.name),
+                html_escape(&a.media_type),
+                a.size
+            ));
+        }
+        out.push_str("</ul>\n");
+    }
+    for change in &f.status_history {
+        let scan = change
+            .scan_id
+            .as_ref()
+            .map(|id| format!(" (scan {})", html_escape(id)))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "<div class=\"section-label\">Evidence</div>\n<pre><code>{}</code></pre>\n",
-            html_escape(evidence)
+            "<div class=\"kv\"><b>Marked {}:</b> {}{scan}</div>\n",
+            change.status.to_string().to_lowercase(),
+            change.timestamp.to_rfc3339()
         ));
+        if let Some(evidence) = &change.evidence {
+            out.push_str(&evidence_block("Retest evidence", evidence));
+        }
     }
     if let Some(remediation) = &f.remediation {
         out.push_str(&format!(
@@ -257,7 +317,7 @@ fn render_finding(n: usize, f: &Finding) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::finding::{Finding, Severity};
+    use crate::finding::{Finding, FindingStatus, Severity};
 
     fn make(title: &str, sev: Severity) -> Finding {
         Finding::new(
@@ -309,6 +369,61 @@ mod tests {
         assert!(!out.contains("<script>alert(1)</script>"));
         assert!(!out.contains("<script>alert(2)</script>"));
         assert!(!out.contains("</code></pre><script>"));
+    }
+
+    #[test]
+    fn override_is_shown_with_the_reason_escaped() {
+        let mut f = make("Open redirect", Severity::High);
+        f.override_severity(Severity::Low, "<script>alert(4)</script>".into());
+        let out = generate_report(&[&f], "Override");
+        assert!(out.contains("<span class=\"badge low\">Low</span> Open redirect"));
+        assert!(out.contains("<b>Original severity:</b> High"));
+        assert!(out.contains("<b>Analyst note:</b> &lt;script&gt;alert(4)&lt;/script&gt;"));
+        assert!(!out.contains("<script>"));
+    }
+
+    #[test]
+    fn status_is_shown_with_retest_evidence_escaped() {
+        let mut f = make("Listing", Severity::High);
+        f.evidence = Some("Index of /".into());
+        f.set_status(
+            FindingStatus::Remediated,
+            Some("</code></pre><script>alert(5)</script>".into()),
+            None,
+        );
+        let out = generate_report(&[&f], "Retest");
+        assert!(out.contains("0 open, 1 remediated"));
+        assert!(out.contains("<b>Status:</b> Remediated"));
+        assert!(out.contains("<b>Marked remediated:</b>"));
+        assert!(out.contains("Index of /"));
+        assert!(out.contains("Retest evidence"));
+        assert!(out.contains("&lt;script&gt;alert(5)&lt;/script&gt;"));
+        assert!(!out.contains("<script>"));
+    }
+
+    #[test]
+    fn custom_fields_are_shown_escaped() {
+        let mut f = make("XSS", Severity::High);
+        f.custom_fields
+            .insert("<i>".into(), "<script>alert(6)</script>".into());
+        let out = generate_report(&[&f], "Custom");
+        assert!(out.contains("<b>&lt;i&gt;:</b> &lt;script&gt;alert(6)&lt;/script&gt;"));
+        assert!(!out.contains("<script>"));
+    }
+
+    #[test]
+    fn attachments_are_linked_with_the_name_escaped() {
+        let mut f = make("XSS", Severity::High);
+        f.attachments = ["page_1.html", "\"><script>"]
+            .map(|name| crate::finding::Attachment::new(name, 12))
+            .into();
+        let out = generate_report(&[&f], "Attachments");
+        assert!(out.contains(&format!(
+            "<a href=\"evidence/{}/page_1.html\">page_1.html</a> (text/html, 12 bytes)",
+            f.id
+        )));
+        assert!(out.contains("%22%3E%3Cscript%3E\">&quot;&gt;&lt;script&gt;</a>"));
+        assert!(!out.contains("<script>"));
     }
 
     #[test]

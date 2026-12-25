@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Follow a record to the host behind it
+
+Records name hosts and services. Take the in-scope ones to the next step.
+
+- A host record (A or AAAA): Scan it with [`run_nmap`](tool-run_nmap.md).
+- A zone transfer that succeeded: Treat the exposure itself as a finding and save it.
+- An SRV record: Probe the named service with [`run_httpx`](tool-run_httpx.md).
+
+Next: [Find open ports and services](tool-run_nmap.md).
+
 ## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.

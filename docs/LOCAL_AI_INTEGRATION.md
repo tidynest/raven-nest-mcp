@@ -79,12 +79,12 @@ which is much easier for smaller models to handle.
 
 ## Tool Installation
 
-Raven Nest exposes ***46 MCP endpoints***:
+Raven Nest exposes ***49 MCP endpoints***:
 - 22 security tool wrappers,
 - 6 Metasploit tools,
 - ping and http,
 - 5 for scan management,
-- 6 for finding management,
+- 9 for finding management,
 - 2 for engagements,
 - 3 for target discovery.
 
@@ -207,7 +207,7 @@ doesn't match Ollama's protocol.
 | Qwen3.5 35B-A3B (MoE) | 23 GB | Good (batch) | Excellent in batch mode, fabricates in single-step interactive. 32K context. |
 | Hermes 3 8B | 4.7 GB | Marginal | Individual tool calls work, but can't chain in batch. Tool substitution (whatweb->http_request). sqlmap always silent. |
 | Granite 4.0 (3.4B) | 2.1 GB | Marginal | Chains 2-4 calls autonomously (best non-Qwen chaining). Param hallucination: passes cookie to nmap, invalid scan_type values. |
-| Llama 3-Groq 8B | 4.7 GB | Limited | Uses Ollama tool API correctly, but 8K context fatally small for 46 tools. Can't chain calls or call generate_report. |
+| Llama 3-Groq 8B | 4.7 GB | Limited | Uses Ollama tool API correctly, but 8K context fatally small for 49 tools. Can't chain calls or call generate_report. |
 | Granite 3.3 8B | 5 GB | **Incompatible** | Outputs tool names as plain text instead of structured API calls. |
 | xLAM-2-8B-fc-r | 8.5 GB | **Incompatible** | Outputs tool calls as JSON arrays in text. Correct tool names and params, but ollmcp can't intercept them. |
 | Phi-4-mini (3.8B) | 2.5 GB | **Incompatible** | Outputs tool calls as Python-like pseudo-code text. Never triggers Ollama tool API. |
@@ -219,7 +219,7 @@ doesn't match Ollama's protocol.
 ### Models to Avoid
 
 - **Ministral 3B/8B** fails silently with more than 2 tools attached, which
-  is ***fatal for 46 tools***.
+  is ***fatal for 49 tools***.
 - **Mistral Nemo 12B** has an MCP role bug that breaks multi-turn tool use.
 - **xLAM 8B** scored F1 0.570 in the Docker evaluation as
   `llama-xlam:8B-Q4_K_M`, and frequently misses tools.
@@ -241,8 +241,8 @@ overflow***.
 ### How It Works
 
 On startup, the budget subtracts estimated overhead from `context_budget`:
-- tool schema descriptions, at ~350 chars x 46 tools = ~16,100 chars,
-- server instructions, at their real length of about 1,900 chars, read from
+- tool schema descriptions, at ~350 chars x 49 tools = ~17,150 chars,
+- server instructions, at their real length of about 2,000 chars, read from
   the instructions text itself,
 - AI reasoning per turn, at ~1,500 chars x `expected_tool_calls`.
 
@@ -449,7 +449,7 @@ It returns a severity breakdown summary and a file path instead of the full
 report content.
 
 **Server instructions:**
-They are trimmed to essentials, about 1,900 chars.
+They are trimmed to essentials, about 2,000 chars.
 
 **Symptoms of exhaustion:**
 After receiving a large tool response, the model
@@ -640,7 +640,7 @@ Key tool parameters:
 - run_dalfox: url, cookie
 - run_dnsrecon: domain, record_type
 - run_john: hash_file, wordlist, format
-- save_finding: title, severity, description, target, tool, owasp_category
+- save_finding: title, severity, description, target, tool, owasp_category, template
 - msf_search: query
 - msf_exploit: module, options
 
@@ -730,7 +730,8 @@ For **findings and reports:**
 - `list_findings` lists all saved findings sorted by severity,
 - `get_finding(finding_id)` gets the full finding details,
 - `generate_report(title, format)` generates a report from all findings, in
-  markdown by default or in json, sarif or html.
+  markdown by default or in json, sarif or html. With `fail_on` it also says
+  whether an open finding is at that severity or worse.
 
 Direct tool calls such as run_nuclei and run_nmap ***return when done***.
 

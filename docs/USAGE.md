@@ -172,7 +172,8 @@ The config file has these sections:
 - `[execution]`,
 - `[network]`,
 - `[metasploit]`,
-- `[netexec]`.
+- `[netexec]`,
+- `[findings]`.
 
 ### Config Resolution Chain
 
@@ -602,11 +603,36 @@ It requires the `nxc` binary on `PATH`, or a path set in
 |-----|------|---------|-------------|
 | `enabled` | bool | `false` | Master switch - `run_netexec` returns an error when false. |
 
+### `[findings]` - Custom Finding Fields
+
+***No custom fields by default***. Declare the names you want on your
+findings, and `save_finding` takes them in `custom_fields`. Any other name is
+refused.
+
+```toml
+[findings]
+custom_fields = ["business_impact"]
+
+[findings.engagements.acme]
+custom_fields = ["business_impact", "affected_users"]
+```
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `custom_fields` | string list | `[]` | Field names allowed on a finding. Lowercase letters, digits and `_`. Any other character stops the server at startup. |
+| `engagements.<name>.custom_fields` | string list | none | Replaces the global list while that engagement is active. An empty list allows no custom fields there. |
+
+Put an engagement name with a dot in quotes, as in
+`[findings.engagements."acme-1.0"]`. The name has to match the one given to
+`set_engagement` exactly, or the global list applies.
+
+Findings that are already saved keep their fields when you change the list.
+
 ---
 
 ## Tools Reference
 
-The server exposes all 46 tools regardless of configuration.
+The server exposes all 49 tools regardless of configuration.
 
 The 6 Metasploit tools and `run_netexec` are always listed, and they are
 ***gated at call time***. Each returns a clear "disabled" error unless
@@ -1342,11 +1368,17 @@ There is ***no hard cap on finding count***. The store scales to tens of
 thousands of findings with bounded memory, because only metadata is kept in
 RAM and the full data lives on disk.
 
+A finding with the same tool, target, title and CVE as a saved one is not
+stored again, and you get the ID of the first. If that one is marked
+remediated it stays so, and the reply says it was not reopened. Auto-save
+leaves it as it is too, without a message.
+
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `title` | string | yes | Finding title |
-| `severity` | string | yes | `critical`, `high`, `medium`, `low`, `info` |
-| `description` | string | yes | Detailed description of the vulnerability |
+| `template` | string | no | Template that fills the fields you leave out, see below |
+| `title` | string | without a template | Finding title |
+| `severity` | string | without a template | `critical`, `high`, `medium`, `low`, `info` |
+| `description` | string | without a template | Detailed description of the vulnerability |
 | `target` | string | yes | Affected target (IP, URL, hostname) |
 | `tool` | string | yes | Tool that discovered this finding |
 | `evidence` | string | no | Raw output excerpt as evidence |
@@ -1355,6 +1387,19 @@ RAM and the full data lives on disk.
 | `cve` | string | no | CVE identifier (e.g. `CVE-2024-1234`) |
 | `owasp_category` | string | no | OWASP Top 10 category (e.g. `A03:2021 Injection`) |
 | `scan_id` | string | no | Originating scan ID (UUID) - links the finding to a launched scan; recall via `list_findings_by_scan` |
+| `custom_fields` | object | no | Extra fields as name and text, up to 1000 characters each. Only names declared under [`[findings]`](#findings---custom-finding-fields) in the config |
+
+A template has the title, severity, description, remediation and OWASP
+category of a common vulnerability. Any of these you pass yourself wins over
+the template. An unknown template is refused with the list of valid ones.
+
+| Template | Severity | OWASP category |
+|----------|----------|----------------|
+| `directory-listing` | `medium` | A05:2021 Security Misconfiguration |
+| `missing-security-headers` | `low` | A05:2021 Security Misconfiguration |
+| `default-credentials` | `critical` | A07:2021 Identification and Authentication Failures |
+
+The texts are general, so put what you saw in `evidence`.
 
 #### `get_finding`
 Retrieve full details of a finding as JSON.
@@ -1365,7 +1410,8 @@ Retrieve full details of a finding as JSON.
 
 #### `list_findings`
 List all findings sorted by severity, Critical first. No parameters.
-Returns `ID | [Severity] Title` for each finding.
+Returns `ID | [Severity] Title` for each finding, with `(remediated)` after
+the title of a fixed one.
 
 #### `list_findings_by_scan`
 List findings linked to a specific scan ID, which is set through
@@ -1377,11 +1423,81 @@ List findings linked to a specific scan ID, which is set through
 
 #### `delete_finding`
 Remove a finding. The individual file is deleted from disk and the index is
-updated.
+updated. Its evidence files go with it. If those cannot be removed, the
+finding is kept and the call returns an error.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `finding_id` | string | yes | Finding ID |
+
+#### `override_severity`
+Change the severity of a saved finding and record why.
+
+The new severity counts in the listing order, the report's counts and overall
+risk, and the SARIF level. The severity the finding was saved with
+stays on record, even after a second override, while the reason and time are
+those of the latest one. Markdown and HTML reports show the original severity
+and the reason as an analyst note. JSON has both under `severity_override`,
+SARIF under the result's `severityOverride` property.
+
+The CVSS score is left as it was. A SARIF report takes `security-severity`
+from the new severity instead of that score, and puts it in the result's
+properties. Findings with the same CVE, or the same tool and title when there
+is no CVE, share one SARIF rule. That rule has a single `security-severity`,
+taken from the most severe of them, so a tool that only reads the rule may show
+a higher score than the one you set.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `finding_id` | string | yes | Finding ID |
+| `severity` | string | yes | `critical`, `high`, `medium`, `low`, `info` |
+| `reason` | string | yes | Why the severity changes, not blank |
+
+An unknown `finding_id` is refused.
+
+#### `set_finding_status`
+Record that a finding was fixed, or that it is open again.
+
+Every finding starts as open. To retest one, run the original scanner again
+through its own tool, then call this with the result. The server does not start
+the retest for you.
+
+Each change adds a row to the finding's `status_history` with the time, the
+evidence and the scan ID, and no row is ever changed. Setting the status a
+finding already has records nothing, evidence included, and the reply says so.
+`scan_id` only names the retest: `list_findings_by_scan` still lists the
+finding under the scan that found it.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `finding_id` | string | yes | Finding ID |
+| `status` | string | yes | `open` or `remediated` |
+| `evidence` | string | no | Raw output excerpt from the retest |
+| `scan_id` | string | no | Scan ID (UUID) of the retest, if it was a launched scan |
+
+An unknown `finding_id` is refused.
+
+#### `attach_evidence`
+Keep a file with a finding, such as an HTTP response or a screenshot.
+
+The file is stored as `{output_dir}/evidence/{finding_id}/{name}`, or under the
+active engagement, and the finding lists it under `attachments` with its size
+and media type. The media type is read from the file extension.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `finding_id` | string | yes | Finding ID |
+| `name` | string | yes | File name to store it under: Up to 100 letters, digits, `.`, `-` and `_`, not starting with a dot |
+| `content` | string | one of the two | Text of the file |
+| `source_path` | string | one of the two | File to copy, which must be a regular file inside `output_dir`. A relative path starts from the server's working directory, not from `output_dir` |
+
+A file may hold 10 MiB, and those of one finding 50 MiB together. A name the
+finding already uses is refused, so nothing is overwritten. The audit log and
+the `http_request` cookie file cannot be attached, nor can a file whose name says
+that it [can hold cracked passwords](SAFETY.md#file-path-confinement), such as
+`john.pot`.
+
+An unknown `finding_id` is refused.
 
 #### `generate_report`
 Generate a pentest report from all saved findings.
@@ -1396,6 +1512,18 @@ Markdown, which is the default, and HTML include
 - findings grouped by severity,
 - a generation timestamp.
 
+They also count open and remediated findings, and show each finding's status
+with the evidence from before and after a fix. Remediated findings stay in the
+report, and still count towards the severity table and the overall risk.
+
+Attached files are listed as links relative to the report, and their contents
+are never copied into it. Move the `evidence/` directory along with the report
+to keep the links working. JSON lists the files under `attachments`, SARIF
+leaves them out.
+
+Custom fields are listed with the finding. JSON has them under
+`custom_fields`, SARIF under the result's `customFields` property.
+
 JSON and SARIF are structured envelopes, also available through `format`.
 
 The report is automatically saved to
@@ -1405,10 +1533,27 @@ format.
 To conserve context, the tool returns a ***brief summary instead of the full
 report***: the finding count by severity.
 
+Set `fail_on` to check the findings against a severity, for example in a CI
+job. The summary gets one more line, and `structured_content` gets these keys:
+
+| Key | Description |
+|-----|-------------|
+| `fail_on` | The severity that was checked, in lower case |
+| `threshold_exceeded` | `true` when at least one open finding is at that severity or worse |
+| `matching` | How many open findings that is |
+
+Remediated findings do not count here, although they stay in the report. An
+overridden severity counts as the new one. A reached threshold is not a tool
+error, because the report was still written. The server sets no exit code: The Raven CLI prints the result without changing its exit code.
+An MCP client can use `threshold_exceeded` to decide whether to fail a job. If a Markdown
+report cannot be written, the reply holds its text instead of the summary, and
+`structured_content` holds only these keys.
+
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `title` | string | no | Report title (default "Penetration Test Report") |
 | `format` | string | no | `markdown` (default), `json`, `sarif`, `html` |
+| `fail_on` | string | no | `critical`, `high`, `medium`, `low`, `info`. Checks for open findings at this severity or worse |
 
 > **Persistence:**
 > Findings are stored as individual JSON files at
@@ -1418,7 +1563,7 @@ report***: the finding count by severity.
 > Reports are written to `{output_dir}/report-{timestamp}.{ext}` and are
 > never deleted automatically.
 >
-> With an active engagement, findings and reports are scoped to
+> With an active engagement, findings, evidence and reports are scoped to
 > `{output_dir}/engagements/{name}/` instead. See [Engagement](#engagement).
 
 ### Engagement
@@ -1428,6 +1573,7 @@ client or per target, so separate jobs don't co-mingle.
 
 Switching is filesystem-backed. For the active engagement,
 - findings live under `{output_dir}/engagements/{name}/findings/`,
+- evidence files live under `{output_dir}/engagements/{name}/evidence/`,
 - tracked hosts live under `{output_dir}/engagements/{name}/targets/`,
 - reports sit alongside.
 
@@ -1436,6 +1582,7 @@ Switch the active engagement, creating it on first use.
 
 Later calls scope to it:
 - `save_finding`,
+- `attach_evidence`,
 - `generate_report`,
 - discovery tracking.
 
@@ -1518,6 +1665,9 @@ Clients can filter, sort or persist results without re-parsing prose:
 Several management tools also return `structured_content` with their key
 fields:
 - `save_finding`,
+- `override_severity`,
+- `set_finding_status`,
+- `attach_evidence`,
 - `launch_scan`,
 - `get_scan_status`,
 - `list_findings`,

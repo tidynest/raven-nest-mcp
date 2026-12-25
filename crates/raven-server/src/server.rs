@@ -3,7 +3,7 @@
 //! [`RavenServer`] is the central struct that:
 //! - Holds shared state (`Arc<RavenConfig>`, `ScanManager`, `FindingStore`,
 //!   `TargetStore`, cookie jar).
-//! - Registers all 46 MCP tools via the `#[tool_router]` macro (Metasploit and
+//! - Registers all 49 MCP tools via the `#[tool_router]` macro (Metasploit and
 //!   NetExec tools are always registered but gated at call time when disabled).
 //! - Implements `ServerHandler` to provide server info and capabilities.
 //!
@@ -21,9 +21,13 @@ use crate::tools::{
     dnsx::DnsxRequest,
     engagement::SetEngagementRequest,
     enum4linux_ng::Enum4linuxRequest,
+    evidence::AttachEvidenceRequest,
     feroxbuster::FeroxbusterRequest,
     ffuf::FfufRequest,
-    findings::{FindingIdRequest, GenerateReportRequest, ListByScanRequest, SaveFindingRequest},
+    findings::{
+        FindingIdRequest, GenerateReportRequest, ListByScanRequest, OverrideSeverityRequest,
+        SaveFindingRequest, SetFindingStatusRequest,
+    },
     gitleaks::GitleaksRequest,
     http::HttpRequest,
     httpx::HttpxRequest,
@@ -66,7 +70,7 @@ use rmcp::{
 /// truth: `RavenServer::new` derives the budget overhead from it, the manifest
 /// drift test (`tests/tool_manifest.rs`) asserts against it, and the README
 /// badge mirrors it.
-pub const TOOL_COUNT: usize = 46;
+pub const TOOL_COUNT: usize = 49;
 
 /// Central MCP server that owns all shared state and routes tool calls.
 ///
@@ -964,9 +968,13 @@ impl RavenServer {
         &self,
         Parameters(req): Parameters<SaveFindingRequest>,
     ) -> Result<CallToolResult, rmcp::ErrorData> {
-        let (target, severity, title) =
-            (req.target.clone(), req.severity.clone(), req.title.clone());
-        let result = crate::tools::findings::save_finding(&self.finding_store, req);
+        let allowed =
+            crate::tools::engagement::allowed_custom_fields(&self.finding_store, &self.config)?;
+        let finding = crate::tools::findings::new_finding(req, allowed)?;
+        let target = finding.target.clone();
+        let severity = finding.severity.to_string().to_lowercase();
+        let title = finding.title.clone();
+        let result = crate::tools::findings::save_finding(&self.finding_store, finding);
         let args: Vec<String> = structured_str(&result, "finding_id")
             .into_iter()
             .chain([severity, title])
@@ -1041,6 +1049,70 @@ impl RavenServer {
         let args = [req.finding_id.clone()];
         let result = crate::tools::findings::delete_finding(&self.finding_store, req);
         crate::tools::audit_call(&self.config, "delete_finding", None, &args, None, &result);
+        self.wrap_result_ungated(result)
+    }
+
+    #[tool(
+        description = "Override a finding's severity with a reason",
+        annotations(destructive_hint = false, open_world_hint = false)
+    )]
+    fn override_severity(
+        &self,
+        Parameters(req): Parameters<OverrideSeverityRequest>,
+    ) -> Result<CallToolResult, rmcp::ErrorData> {
+        let args = [req.finding_id.clone(), req.severity.clone()];
+        let result = crate::tools::findings::override_severity(&self.finding_store, req);
+        crate::tools::audit_call(
+            &self.config,
+            "override_severity",
+            structured_str(&result, "target").as_deref(),
+            &args,
+            None,
+            &result,
+        );
+        self.wrap_result_ungated(result)
+    }
+
+    #[tool(
+        description = "Mark a finding remediated or open, with retest evidence",
+        annotations(destructive_hint = false, open_world_hint = false)
+    )]
+    fn set_finding_status(
+        &self,
+        Parameters(req): Parameters<SetFindingStatusRequest>,
+    ) -> Result<CallToolResult, rmcp::ErrorData> {
+        let args = [req.finding_id.clone(), req.status.clone()];
+        let result = crate::tools::findings::set_finding_status(&self.finding_store, req);
+        crate::tools::audit_call(
+            &self.config,
+            "set_finding_status",
+            structured_str(&result, "target").as_deref(),
+            &args,
+            None,
+            &result,
+        );
+        self.wrap_result_ungated(result)
+    }
+
+    #[tool(
+        description = "Attach an evidence file to a finding, from text or a file in the output directory",
+        annotations(destructive_hint = false, open_world_hint = false)
+    )]
+    fn attach_evidence(
+        &self,
+        Parameters(req): Parameters<AttachEvidenceRequest>,
+    ) -> Result<CallToolResult, rmcp::ErrorData> {
+        let args = [req.finding_id.clone(), req.name.clone()];
+        let result =
+            crate::tools::evidence::attach_evidence(&self.finding_store, &self.config, req);
+        crate::tools::audit_call(
+            &self.config,
+            "attach_evidence",
+            structured_str(&result, "target").as_deref(),
+            &args,
+            None,
+            &result,
+        );
         self.wrap_result_ungated(result)
     }
 
@@ -1271,7 +1343,7 @@ Raven Nest - pentesting toolkit.
 5. Exploit: msf_search > msf_module_info > msf_exploit (if Metasploit enabled).
 6. Targets: bare hostnames/IPs for nmap/ping/masscan; full URLs for web tools.
 7. Start with less aggressive scans. Check output for empty/rate-limited results.
-8. save_finding for each vuln (pass scan_id to link it to a launched scan; list_findings_by_scan recalls them), then generate_report.
+8. save_finding for each vuln (pass scan_id to link it to a launched scan; list_findings_by_scan recalls them; a template fills in common ones; custom_fields takes only names the operator declared), then generate_report. override_severity corrects a severity, with a reason. After a retest, set_finding_status records remediated or open with the new evidence. attach_evidence keeps a file with a finding.
 9. Discovery: nmap results accumulate per host - list_targets / get_target_info recall ports, services, versions. diff_scans compares two completed nmap scans (launch_scan + get_scan_status) for changes.
 
 ## Tool Timing
@@ -1312,7 +1384,7 @@ mod tests {
     #[test]
     fn exhaustion_gate_refuses_scans_but_not_management() {
         let dir = tempfile::tempdir().unwrap();
-        // 100K leaves ~68K usable after the 46-tool schema + reasoning overhead.
+        // 100K leaves ~66K usable after the 49-tool schema + reasoning overhead.
         let server = server_with_budget(dir.path(), 100_000);
         assert!(!server.budget.is_exhausted());
 
@@ -1359,9 +1431,10 @@ mod tests {
         server.budget.record(1_000_000);
 
         let req = SaveFindingRequest {
-            title: "XSS".into(),
-            severity: "high".into(),
-            description: "test".into(),
+            template: None,
+            title: Some("XSS".into()),
+            severity: Some("high".into()),
+            description: Some("test".into()),
             target: "192.168.1.1".into(),
             tool: "nmap".into(),
             evidence: None,
@@ -1370,6 +1443,7 @@ mod tests {
             cve: None,
             owasp_category: None,
             scan_id: None,
+            custom_fields: None,
         };
         let result = server.save_finding(Parameters(req)).unwrap();
         let text = text_of(&result);
@@ -1596,14 +1670,35 @@ mod tests {
         assert_eq!(outcome_once_stopped(dir.path(), &pid).await, "cancelled");
     }
 
+    /// The audit line of a templated finding names what was saved, not the gaps
+    /// in the request.
+    #[test]
+    fn a_templated_finding_is_audited_with_its_resolved_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = server_with_budget(dir.path(), 0);
+        let req: SaveFindingRequest = serde_json::from_value(serde_json::json!({
+            "template": "directory-listing",
+            "target": "192.168.1.1",
+            "tool": "nikto",
+        }))
+        .unwrap();
+        server.save_finding(Parameters(req)).unwrap();
+
+        let log = crate::tools::audit_lines(dir.path());
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0]["args"][1], "medium");
+        assert_eq!(log[0]["args"][2], "Directory listing enabled");
+    }
+
     #[test]
     fn findings_changes_and_reports_are_audited() {
         let dir = tempfile::tempdir().unwrap();
         let server = server_with_budget(dir.path(), 0);
         let req = SaveFindingRequest {
-            title: "XSS".into(),
-            severity: "high".into(),
-            description: "test".into(),
+            template: None,
+            title: Some("XSS".into()),
+            severity: Some("high".into()),
+            description: Some("test".into()),
             target: "192.168.1.1".into(),
             tool: "nuclei".into(),
             evidence: Some("password=hunter2".into()),
@@ -1612,12 +1707,36 @@ mod tests {
             cve: None,
             owasp_category: None,
             scan_id: None,
+            custom_fields: None,
         };
         let saved = server.save_finding(Parameters(req)).unwrap();
         let id = saved.structured_content.unwrap()["finding_id"]
             .as_str()
             .unwrap()
             .to_owned();
+        server
+            .override_severity(Parameters(OverrideSeverityRequest {
+                finding_id: id.clone(),
+                severity: "low".into(),
+                reason: "needs the admin login".into(),
+            }))
+            .unwrap();
+        server
+            .set_finding_status(Parameters(SetFindingStatusRequest {
+                finding_id: id.clone(),
+                status: "remediated".into(),
+                evidence: Some("password=hunter2".into()),
+                scan_id: None,
+            }))
+            .unwrap();
+        server
+            .attach_evidence(Parameters(AttachEvidenceRequest {
+                finding_id: id.clone(),
+                name: "login.txt".into(),
+                content: Some("password=hunter2".into()),
+                source_path: None,
+            }))
+            .unwrap();
         server
             .delete_finding(Parameters(crate::tools::findings::FindingIdRequest {
                 finding_id: id.clone(),
@@ -1627,6 +1746,7 @@ mod tests {
             .generate_report(Parameters(crate::tools::findings::GenerateReportRequest {
                 title: None,
                 format: Some("json".into()),
+                fail_on: None,
             }))
             .unwrap();
         // A refusal is left to the dispatch hook, so the handler writes nothing.
@@ -1634,18 +1754,37 @@ mod tests {
             server.generate_report(Parameters(crate::tools::findings::GenerateReportRequest {
                 title: None,
                 format: Some("pdf".into()),
+                fail_on: None,
             }));
         assert!(refused.is_err());
 
         let log = crate::tools::audit_lines(dir.path());
         let tools: Vec<&str> = log.iter().map(|e| e["tool"].as_str().unwrap()).collect();
-        assert_eq!(tools, ["save_finding", "delete_finding", "generate_report"]);
+        assert_eq!(
+            tools,
+            [
+                "save_finding",
+                "override_severity",
+                "set_finding_status",
+                "attach_evidence",
+                "delete_finding",
+                "generate_report"
+            ]
+        );
         assert!(log.iter().all(|e| e["outcome"] == "completed"));
         assert_eq!(log[0]["args"], serde_json::json!([id, "high", "XSS"]));
         assert_eq!(log[0]["target"], "192.168.1.1");
-        assert_eq!(log[1]["args"], serde_json::json!([id]));
-        assert_eq!(log[2]["args"][0], "json");
-        // Evidence is never written to the log.
-        assert!(!log.iter().any(|e| e.to_string().contains("hunter2")));
+        assert_eq!(log[1]["args"], serde_json::json!([id, "low"]));
+        assert_eq!(log[1]["target"], "192.168.1.1");
+        assert_eq!(log[2]["args"], serde_json::json!([id, "remediated"]));
+        assert_eq!(log[2]["target"], "192.168.1.1");
+        assert_eq!(log[3]["args"], serde_json::json!([id, "login.txt"]));
+        assert_eq!(log[3]["target"], "192.168.1.1");
+        assert_eq!(log[4]["args"], serde_json::json!([id]));
+        assert_eq!(log[5]["args"][0], "json");
+        // Evidence and the override reason are never written to the log.
+        for private in ["hunter2", "admin login"] {
+            assert!(!log.iter().any(|e| e.to_string().contains(private)));
+        }
     }
 }

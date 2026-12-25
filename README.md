@@ -3,7 +3,7 @@
 [![Licence: Apache-2.0](https://img.shields.io/badge/Licence-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![CI](https://github.com/tidynest/raven-nest-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tidynest/raven-nest-mcp/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/release-v0.5.1-blue.svg)](https://github.com/tidynest/raven-nest-mcp/releases)
-[![MCP tools: 46](https://img.shields.io/badge/MCP%20tools-46-5A45FF.svg)](docs/MCP_TOOLS.md)
+[![MCP tools in source: 49](https://img.shields.io/badge/MCP%20tools-49-5A45FF.svg)](docs/MCP_TOOLS.md)
 [![Canopii Trust Score](https://index.canopii.dev/api/badge/io.github.tidynest/raven-nest-mcp)](https://index.canopii.dev/server/io.github.tidynest/raven-nest-mcp)
 
 Raven Nest lets a terminal client or AI app use security tools without giving it a shell. The server checks requests, stores findings and writes reports.

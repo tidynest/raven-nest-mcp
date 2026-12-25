@@ -1,6 +1,6 @@
 # Choose and edit server settings
 
-[Guides](GUIDES.md) · [File order](#file-order) · [Permissions](#permissions) · [Output](#output) · [Execution](#execution) · [Network](#network) · [Optional services](#optional-services)
+[Guides](GUIDES.md) · [File order](#file-order) · [Permissions](#permissions) · [Output](#output) · [Finding fields](#finding-fields) · [Execution](#execution) · [Network](#network) · [Optional services](#optional-services)
 
 ## File order
 
@@ -46,6 +46,22 @@ These keys belong to `[safety]`:
 - `max_output_chars` limits retained program text (50000 by default). A positive `context_budget` replaces this fixed limit with a share of the model's available characters. The image uses 0, the source example 65536. Use characters, not tokens.
 - `expected_tool_calls` estimates how many replies must fit. The default is 10. A higher estimate leaves less room per reply. See [budget examples](USAGE.md#context-budget).
 - `auto_save_findings` defaults to false. Manual notes still work. `auto_save_min_severity` defaults to medium. Levels in ascending order are info, low, medium, high and critical. `auto_save_max_per_scan` defaults to 25. Review saved notes before sharing.
+
+## Finding fields
+
+The development server accepts extra labels on [saved findings](tool-save_finding.md). By default it accepts none. Add these sections once to your active TOML file and restart Raven:
+
+```toml
+[findings]
+custom_fields = ["business_impact"]
+
+[findings.engagements."demo.project"]
+custom_fields = ["business_impact", "owner"]
+```
+
+Here all projects accept `business_impact`. Only `demo.project` also accepts `owner`. Quote a project name that contains a dot. A project list replaces the global list. Use `[]` to allow no extra fields for that project.
+
+Use only lowercase English letters, digits and underscores in each field name. A blank name or invalid character stops startup. Each value must be text of at most 1,000 characters. Check the current project if Raven refuses a name.
 
 ## Execution
 

@@ -1,11 +1,11 @@
 //! Shared summary helpers used by every report format.
 //!
-//! These compute the severity breakdown, overall risk level, and the
+//! These compute the severity breakdown, overall risk level, status counts, and the
 //! deduplicated tool list. Lifted out of [`markdown`](crate::markdown) so the
 //! JSON, SARIF, and HTML generators share one source of truth - keeping the
 //! summary numbers consistent across every output format.
 
-use crate::finding::{Finding, Severity};
+use crate::finding::{Finding, FindingStatus, Severity};
 use raven_core::time::Timestamp;
 
 /// Count findings by each severity level. Returns (critical, high, medium, low, info).
@@ -18,6 +18,15 @@ pub(crate) fn count_by_severity(findings: &[&Finding]) -> (usize, usize, usize, 
         count(&Severity::Low),
         count(&Severity::Info),
     )
+}
+
+/// Count findings by status. Returns (open, remediated).
+pub(crate) fn count_by_status(findings: &[&Finding]) -> (usize, usize) {
+    let remediated = findings
+        .iter()
+        .filter(|f| f.status == FindingStatus::Remediated)
+        .count();
+    (findings.len() - remediated, remediated)
 }
 
 /// Determine the overall risk level from severity counts.
@@ -90,6 +99,15 @@ mod tests {
         let i = make("i", Severity::Info, "nikto");
         let findings = vec![&c, &h, &h, &m, &l, &i];
         assert_eq!(count_by_severity(&findings), (1, 2, 1, 1, 1));
+    }
+
+    #[test]
+    fn counts_open_and_remediated() {
+        let open = make("a", Severity::High, "nmap");
+        let mut fixed = make("b", Severity::High, "nmap");
+        fixed.set_status(FindingStatus::Remediated, None, None);
+        assert_eq!(count_by_status(&[&open, &fixed, &open]), (2, 1));
+        assert_eq!(count_by_status(&[]), (0, 0));
     }
 
     #[test]

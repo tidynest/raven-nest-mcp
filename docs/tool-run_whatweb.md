@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Follow the technology to a focused scan
+
+A technology label points to the right next tool. Save the product and version as a finding before you pivot.
+
+- WordPress: Scan it with [`run_wpscan`](tool-run_wpscan.md).
+- A named product and version: Check it with [`run_nuclei`](tool-run_nuclei.md), or search for a module with [`msf_search`](tool-msf_search.md).
+- A login form or application: Map its pages with [`run_katana`](tool-run_katana.md).
+
+Next: [Crawl a website for pages and endpoints](tool-run_katana.md).
+
 ## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.

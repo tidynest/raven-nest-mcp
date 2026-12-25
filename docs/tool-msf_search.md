@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Read a module before you run it
+
+A search result is a list, not a decision. Read the module that fits the target before anything runs.
+
+- A module that matches the target's product and version: Read it with [`msf_module_info`](tool-msf_module_info.md).
+- Several candidates: Compare their rank and references first.
+- Nothing that fits: Go back to the version you have and confirm it.
+
+Next: [Read about a module and its options](tool-msf_module_info.md).
+
 ## Availability and reference
 
 Optional integration. The image does not ship the Metasploit RPC service. Raven disables the integration by default. Seeing a name in the list does not mean the tool is ready or authorised.

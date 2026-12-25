@@ -24,6 +24,16 @@ call get_finding finding_id=FINDING_ID
 
 This reads an existing note. It does not repeat the original action. If no one saved a note, the list cannot reconstruct the original reply.
 
+## Place a cracked hash where it belongs
+
+A cracked password is sensitive. Report the audit result without exposing the password, in scope.
+
+- A hash that cracked: Record that it cracked and how fast, not the plaintext.
+- A login that is in scope to use: Check its reach with [`run_netexec`](tool-run_netexec.md).
+- An uncracked set: Note the method and the wordlist, then move on.
+
+Next: [Read-only checks on one host with a login](tool-run_netexec.md).
+
 ## Availability and reference
 
 The Docker image contains the package. A standalone server installation does not include the external program. Seeing a name in the list does not mean the tool is ready or authorised.

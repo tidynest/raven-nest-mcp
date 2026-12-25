@@ -59,7 +59,7 @@ Ordered by impact. Unchecked = not started.
   Fire webhooks on critical/high findings. Integrates with Slack, Discord, or custom alerting.
   *Affected crates:* `raven-report`
 
-- [ ] **Evidence attachment**
+- [x] **Evidence attachment** - *in development: `attach_evidence` stores text or a copy of a file from `output_dir` under `evidence/{finding_id}/`. Markdown and HTML reports link to the files, and deleting a finding removes them.*
   Link HTTP responses, screenshots, or files to findings. Store in `{output_dir}/evidence/{finding_id}/`.
   *Affected crates:* `raven-report`
 
@@ -67,7 +67,7 @@ Ordered by impact. Unchecked = not started.
   CVE lookup from NVD. Auto-populate CVSS, description, remediation when a CVE ID is provided.
   *Affected crates:* `raven-core` or new crate
 
-- [ ] **Finding templates**
+- [x] **Finding templates** - *in development: `save_finding` takes a `template`, one of `directory-listing`, `missing-security-headers` or `default-credentials`. Fields given in the call win over the template.*
   Pre-built descriptions for common vulnerabilities (directory listing, missing headers, default creds). Operator selects template, fills in target specifics.
   *Affected crates:* `raven-report`
 
@@ -79,7 +79,7 @@ Ordered by impact. Unchecked = not started.
   Cap requests/second to individual targets for HTTP-based tools. masscan also has its own packet-rate cap.
   *Affected crates:* `raven-core`
 
-- [ ] **CI/CD mode support**
+- [ ] **CI/CD mode support** - *in development: `generate_report` writes SARIF and takes `fail_on`, then says in `structured_content` whether an open finding is at that severity or worse. The CLI prints the result but does not change its exit code.*
   Non-interactive execution, SARIF output, exit code based on finding severity. Server-side support for the client's `ci` mode.
   *Affected crates:* `raven-server`, `raven-report`
 
@@ -89,15 +89,15 @@ Ordered by impact. Unchecked = not started.
 
 Ideas that may become relevant as the project matures.
 
-- [ ] **Finding severity override**
+- [x] **Finding severity override** - *in development: `override_severity` takes a new severity and a reason. The original severity stays on the finding, and every report format shows both.*
   Pentester overrides auto-extracted severity with justification. Store original + overridden severity and reason. Included in reports as analyst notes.
   *Affected crates:* `raven-report` (finding model)
 
-- [ ] **Remediation tracking**
+- [x] **Remediation tracking** - *in development: `set_finding_status` marks a finding remediated or open and keeps every change with its time, evidence and scan ID. Reports show the evidence before and after. The caller runs the retest with the original tool.*
   Mark findings as "remediated" with timestamp. Re-run the original tool to verify. Confirm fixed or reopen. Enables retest reports with before/after evidence.
   *Affected crates:* `raven-report` (finding lifecycle)
 
-- [ ] **Custom finding fields**
+- [x] **Custom finding fields** - *in development: the operator declares names under `[findings]` in the config, with a list per engagement if needed. `save_finding` takes them in `custom_fields`, and every report format shows them.*
   Engagement-specific metadata on findings (`business_impact`, `affected_users`, `data_classification`). Configurable per engagement, included in reports.
   *Affected crates:* `raven-report` (finding model)
 
