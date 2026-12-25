@@ -278,12 +278,11 @@ Run an auxiliary module. These are
 ```
 
 **Output:**
-- the module UUID,
-- the completion status,
-- the result data, truncated to 3000 chars.
+- the module's console output, truncated to 4000 chars, or a note that the
+  module ran but produced no output.
 
-The handler polls with exponential backoff, from 2s to 16s and for ***up to
-10 attempts***.
+The handler runs the module in a console and reads its output ***up to 15
+times***, with the gap between reads rising from 1s to a 4s cap.
 
 **Note:**
 The `options` map ***cannot set `RHOSTS`, `RHOST` or `RPORT`***. A request
@@ -636,7 +635,7 @@ created, or use `msf_auxiliary` to verify the target is reachable first.
 
 ### Auxiliary / Post Module Hangs
 
-Auxiliary modules poll with the same backoff as exploits, for 10 attempts.
+Auxiliary modules run in a console instead. The handler reads the output up to 15 times, with the gap rising from 1s to a 4s cap.
 
 Post modules use a shorter window of 8 attempts.
 
